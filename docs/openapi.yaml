@@ -1,0 +1,2587 @@
+openapi: 3.0.3
+info:
+  title: OANYEH API
+  version: 1.0.0
+  description: >
+    Contrat API officiel du MVP OANYEH (Backend NestJS / Frontend Flutter).
+    Toutes les dates sont en UTC ISO-8601.
+    R1 (Révélation différée côté serveur) : seule la route
+    `/api/v1/journeys/{journeyId}/tiers/{tierNumber}/revelation` retourne `partnerAnswer`,
+    et uniquement lorsque les deux participants ont complété l'ensemble du palier.
+
+servers:
+  - url: http://localhost:3000
+    description: Environnement local / Docker Compose
+  - url: http://localhost:4010
+    description: Serveur mock Prism (développement Flutter indépendant)
+
+tags:
+  - name: Health
+  - name: Auth
+  - name: Profile
+  - name: Matching
+  - name: Blocks
+  - name: Journey
+  - name: Answers
+  - name: Summary
+  - name: Chat
+  - name: Safety
+  - name: Admin
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/health:
+    get:
+      tags: [Health]
+      operationId: health_getStatus
+      summary: Vérification de santé de l'API, PostgreSQL et Redis
+      security: []
+      responses:
+        '200':
+          description: Service opérationnel
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  # ===========================================================================
+  # B1 — AUTH
+  # ===========================================================================
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      operationId: auth_register
+      summary: Inscription d'un nouvel utilisateur (18+ obligatoire — R4)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Compte créé en attente de vérification
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/UnderageError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /api/v1/auth/verify-contact:
+    post:
+      tags: [Auth]
+      operationId: auth_verifyContact
+      summary: Vérifie le code OTP email obligatoire et active le compte (D4)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyContactRequest'
+      responses:
+        '200':
+          description: Contact vérifié et tokens délivrés
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+
+  /api/v1/auth/resend-verification:
+    post:
+      tags: [Auth]
+      operationId: auth_resendVerification
+      summary: Renvoie le code OTP de vérification par email (D4)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResendVerificationRequest'
+      responses:
+        '204':
+          description: Demande acceptée (réponse neutre contre l'énumération)
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      operationId: auth_login
+      summary: Connexion par email et mot de passe
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authentification réussie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: auth_refresh
+      summary: Renouvellement avec rotation stricte du refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Nouvelle paire de tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: auth_logout
+      summary: Révoque la session courante (famille du refresh token)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '204':
+          description: Session révoquée
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/auth/logout-all:
+    post:
+      tags: [Auth]
+      operationId: auth_logoutAll
+      summary: Révoque toutes les sessions actives de l'utilisateur
+      responses:
+        '204':
+          description: Toutes les sessions révoquées
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      operationId: auth_getMe
+      summary: Retourne les informations du compte authentifié
+      responses:
+        '200':
+          description: Compte courant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthUserView'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  # ===========================================================================
+  # B2 — PROFILES & CONSENTS
+  # ===========================================================================
+  /api/v1/profile/reference-data:
+    get:
+      tags: [Profile]
+      operationId: profile_getReferenceData
+      summary: Référentiel des valeurs, intentions et modes disponibles en français
+      responses:
+        '200':
+          description: Référentiel
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileReferenceDataResponse'
+
+  /api/v1/profile/me:
+    get:
+      tags: [Profile]
+      operationId: profile_getMyProfile
+      summary: Récupère le profil complet de l'utilisateur connecté
+      responses:
+        '200':
+          description: Profil utilisateur
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyProfileResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+    put:
+      tags: [Profile]
+      operationId: profile_upsertMyProfile
+      summary: Crée ou met à jour le profil (exige consentement si WITH_FAITH — R3/R4)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertProfileRequest'
+      responses:
+        '200':
+          description: Profil enregistré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyProfileResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /api/v1/profile/consents:
+    get:
+      tags: [Profile]
+      operationId: profile_listConsents
+      summary: Liste l'état des consentements RGPD de l'utilisateur (R4)
+      responses:
+        '200':
+          description: Liste des consentements
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentListResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    post:
+      tags: [Profile]
+      operationId: profile_recordConsent
+      summary: Accorde ou révoque un consentement explicite (R4)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordConsentRequest'
+      responses:
+        '200':
+          description: Consentement mis à jour
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserConsentView'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  # ===========================================================================
+  # B3 — MATCHING & BLOCKS
+  # ===========================================================================
+  /api/v1/matching/suggestions:
+    get:
+      tags: [Matching]
+      operationId: matching_getDailySuggestions
+      summary: >
+        Retourne les suggestions quotidiennes dans la limite du quota journalier.
+        D7 : filtrage par pays (`COUNTRY`) par défaut, avec support optionnel par rayon (`RADIUS`) si lat/lng renseignés.
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: locationMode
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/LocationFilterMode'
+        - name: radiusKm
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 5
+            maximum: 500
+      responses:
+        '200':
+          description: Suggestions du jour (UTC)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailySuggestionsResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /api/v1/matching/decisions:
+    post:
+      tags: [Matching]
+      operationId: matching_submitDecision
+      summary: Enregistre une décision INTERESTED ou PASS sur une suggestion active
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitDecisionRequest'
+      responses:
+        '201':
+          description: Décision enregistrée (avec info match si mutuel)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitDecisionResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+
+  /api/v1/matching/matches:
+    get:
+      tags: [Matching]
+      operationId: matching_listMatches
+      summary: Liste paginée des matchs actifs de l'utilisateur
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Liste des matchs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchListResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /api/v1/matching/matches/{matchId}/unmatch:
+    post:
+      tags: [Matching]
+      operationId: matching_unmatch
+      summary: Met fin à un match et clôture le parcours + conversation associés
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Match clôturé
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/blocks:
+    get:
+      tags: [Blocks]
+      operationId: blocks_listBlockedUsers
+      summary: Liste des utilisateurs bloqués par le compte courant
+      responses:
+        '200':
+          description: Liste des blocages
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockListResponse'
+    post:
+      tags: [Blocks]
+      operationId: blocks_blockUser
+      summary: Bloque un utilisateur et ferme immédiatement tout match/duo/chat commun
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlockUserRequest'
+      responses:
+        '201':
+          description: Utilisateur bloqué
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockItemView'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /api/v1/blocks/{blockedUserId}:
+    delete:
+      tags: [Blocks]
+      operationId: blocks_unblockUser
+      summary: Lève un blocage existant (ne réactive pas automatiquement les anciens matchs)
+      parameters:
+        - name: blockedUserId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Blocage levé
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  # ===========================================================================
+  # B4 — JOURNEY (R2, R3)
+  # ===========================================================================
+  /api/v1/journeys:
+    get:
+      tags: [Journey]
+      operationId: journey_listMyJourneys
+      summary: Liste les parcours à deux de l'utilisateur
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Liste des parcours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JourneyListResponse'
+
+  /api/v1/journeys/by-match/{matchId}:
+    get:
+      tags: [Journey]
+      operationId: journey_getJourneyByMatch
+      summary: Récupère le parcours associé à un match
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Détail du parcours (sans réponses partenaire non révélées — R1)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JourneyDetailResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/journeys/{journeyId}:
+    get:
+      tags: [Journey]
+      operationId: journey_getJourneyDetail
+      summary: Récupère la vue d'ensemble d'un parcours et l'état de ses paliers
+      parameters:
+        - $ref: '#/components/parameters/JourneyIdParam'
+      responses:
+        '200':
+          description: Détail du parcours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JourneyDetailResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/journeys/{journeyId}/tiers/{tierNumber}:
+    get:
+      tags: [Journey]
+      operationId: journey_getTierDetail
+      summary: >
+        Récupère les questions d'un palier et l'avancement.
+        R1 : n'expose JAMAIS les réponses du partenaire (même après révélation, utiliser /revelation).
+        R2 : retourne 403 TIER_LOCKED si le palier est encore verrouillé.
+      parameters:
+        - $ref: '#/components/parameters/JourneyIdParam'
+        - $ref: '#/components/parameters/TierNumberParam'
+      responses:
+        '200':
+          description: Questions du palier et réponses personnelles de l'utilisateur uniquement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TierDetailResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  # ===========================================================================
+  # B5 — ANSWERS & REVELATION (R1, R2)
+  # ===========================================================================
+  /api/v1/journeys/{journeyId}/tiers/{tierNumber}/questions/{journeyQuestionId}/answer:
+    post:
+      tags: [Answers]
+      operationId: answers_submitAnswer
+      summary: >
+        Soumet la réponse de l'utilisateur à une question du palier actif.
+        R1 : ne retourne jamais la réponse du partenaire.
+        R2 : débloque le palier suivant atomiquement si cette réponse clôt le palier pour les deux.
+      parameters:
+        - $ref: '#/components/parameters/JourneyIdParam'
+        - $ref: '#/components/parameters/TierNumberParam'
+        - name: journeyQuestionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitAnswerRequest'
+      responses:
+        '201':
+          description: Réponse enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitAnswerResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /api/v1/journeys/{journeyId}/tiers/{tierNumber}/revelation:
+    get:
+      tags: [Answers]
+      operationId: answers_getTierRevelation
+      summary: >
+        UNIQUE route retournant les réponses du partenaire (R1).
+        Retourne impérativement 403 TIER_NOT_REVEALED tant que les DEUX participants
+        n'ont pas répondu à toutes les questions du palier.
+      parameters:
+        - $ref: '#/components/parameters/JourneyIdParam'
+        - $ref: '#/components/parameters/TierNumberParam'
+      responses:
+        '200':
+          description: Réponses révélées des deux participants pour le palier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TierRevelationResponse'
+        '403':
+          $ref: '#/components/responses/TierNotRevealedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  # ===========================================================================
+  # B6 — SUMMARY (R1, R5)
+  # ===========================================================================
+  /api/v1/journeys/{journeyId}/tiers/{tierNumber}/summary:
+    get:
+      tags: [Summary]
+      operationId: summary_getTierSummary
+      summary: >
+        Récupère le résumé de compatibilité descriptif (R5) du palier.
+        R1 : retourne 403 TIER_NOT_REVEALED tant que le palier n'est pas complété par les deux.
+      parameters:
+        - $ref: '#/components/parameters/JourneyIdParam'
+        - $ref: '#/components/parameters/TierNumberParam'
+      responses:
+        '200':
+          description: Résumé du palier (ou état PENDING en cours de génération)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TierSummaryResponse'
+        '403':
+          $ref: '#/components/responses/TierNotRevealedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  # ===========================================================================
+  # B7 — CHAT
+  # ===========================================================================
+  /api/v1/conversations:
+    get:
+      tags: [Chat]
+      operationId: chat_listConversations
+      summary: Liste paginée des conversations actives de l'utilisateur
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Liste des conversations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationListResponse'
+
+  /api/v1/conversations/{conversationId}/messages:
+    get:
+      tags: [Chat]
+      operationId: chat_listMessages
+      summary: Historique des messages avec pagination par curseur
+      parameters:
+        - $ref: '#/components/parameters/ConversationIdParam'
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        '200':
+          description: Page de messages (du plus récent au plus ancien)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageCursorResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+    post:
+      tags: [Chat]
+      operationId: chat_sendMessage
+      summary: Envoie un message texte dans la conversation (fallback REST du WebSocket)
+      parameters:
+        - $ref: '#/components/parameters/ConversationIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '201':
+          description: Message envoyé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageView'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+
+  /api/v1/conversations/{conversationId}/read:
+    post:
+      tags: [Chat]
+      operationId: chat_markRead
+      summary: Marque les messages reçus comme lus jusqu'à lastReadMessageId
+      parameters:
+        - $ref: '#/components/parameters/ConversationIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkReadRequest'
+      responses:
+        '204':
+          description: Messages marqués comme lus
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  # ===========================================================================
+  # B8 — SAFETY & RGPD (R4)
+  # ===========================================================================
+  /api/v1/safety/reports:
+    post:
+      tags: [Safety]
+      operationId: safety_createReport
+      summary: Signale un profil, un message ou une réponse révélée
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReportRequest'
+      responses:
+        '201':
+          description: Signalement enregistré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportCreatedResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /api/v1/safety/account/export:
+    get:
+      tags: [Safety]
+      operationId: safety_exportMyData
+      summary: >
+        Export RGPD JSON des données personnelles propres à l'utilisateur (R4).
+        R1 : n'exporte jamais les réponses d'un partenaire.
+      responses:
+        '200':
+          description: Archive JSON des données personnelles de l'utilisateur
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDataExportResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+
+  /api/v1/safety/account/delete:
+    post:
+      tags: [Safety]
+      operationId: safety_deleteMyAccount
+      summary: Supprime et anonymise immédiatement le compte (droit à l'effacement — R4)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteAccountRequest'
+      responses:
+        '204':
+          description: Compte anonymisé et sessions révoquées
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  # ===========================================================================
+  # B9 — ADMIN BACK-OFFICE (ADMIN / MODERATOR)
+  # ===========================================================================
+  /api/v1/admin/questions:
+    get:
+      tags: [Admin]
+      operationId: admin_listQuestions
+      summary: Liste paginée des questions et de leurs deux variantes (ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: tierNumber
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/QuestionStatus'
+      responses:
+        '200':
+          description: Liste des questions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionListResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+    post:
+      tags: [Admin]
+      operationId: admin_createQuestion
+      summary: Crée une question avec obligatoirement ses variantes WITH_FAITH et WITHOUT_FAITH (R3)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCreateQuestionRequest'
+      responses:
+        '201':
+          description: Question créée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionView'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /api/v1/admin/questions/{questionId}:
+    patch:
+      tags: [Admin]
+      operationId: admin_updateQuestion
+      summary: Met à jour une question ou ses variantes (ADMIN)
+      parameters:
+        - name: questionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUpdateQuestionRequest'
+      responses:
+        '200':
+          description: Question mise à jour
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionView'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /api/v1/admin/questions/{questionId}/status:
+    patch:
+      tags: [Admin]
+      operationId: admin_updateQuestionStatus
+      summary: Publie ou archive une question (publication bloquée si les 2 variantes R3 manquent)
+      parameters:
+        - name: questionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUpdateQuestionStatusRequest'
+      responses:
+        '200':
+          description: Statut modifié
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminQuestionView'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /api/v1/admin/reports:
+    get:
+      tags: [Admin]
+      operationId: admin_listReports
+      summary: Liste paginée des signalements pour modération (MODERATOR / ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ReportStatus'
+      responses:
+        '200':
+          description: Liste des signalements
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReportListResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /api/v1/admin/reports/{reportId}:
+    get:
+      tags: [Admin]
+      operationId: admin_getReportDetail
+      summary: Détail d'un signalement (uniquement le contexte signalé, jamais les réponses non révélées)
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Détail du signalement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReportDetailResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+    patch:
+      tags: [Admin]
+      operationId: admin_resolveReport
+      summary: Traite un signalement et applique une action de modération tracée
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminResolveReportRequest'
+      responses:
+        '200':
+          description: Signalement traité
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReportDetailResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+# =============================================================================
+# COMPONENTS
+# =============================================================================
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+    JourneyIdParam:
+      name: journeyId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TierNumberParam:
+      name: tierNumber
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 5
+    ConversationIdParam:
+      name: conversationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    ValidationError:
+      description: Paramètres ou corps de requête invalide
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            statusCode: 400
+            errorCode: VALIDATION_ERROR
+            message: Certains champs sont invalides.
+            details: {}
+            timestamp: '2026-11-28T10:30:00.000Z'
+            requestId: '7f3c8b2a-91d4-4c0f-8b1a-2c5f9b4a1012'
+    UnauthorizedError:
+      description: Authentification manquante ou invalide
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            statusCode: 401
+            errorCode: UNAUTHORIZED
+            message: Authentification requise ou expirée.
+            details: {}
+            timestamp: '2026-11-28T10:30:00.000Z'
+            requestId: '7f3c8b2a-91d4-4c0f-8b1a-2c5f9b4a1012'
+    ForbiddenError:
+      description: Accès refusé par règle métier ou d'autorisation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            statusCode: 403
+            errorCode: FORBIDDEN
+            message: Vous n'avez pas accès à cette ressource.
+            details: {}
+            timestamp: '2026-11-28T10:30:00.000Z'
+            requestId: '7f3c8b2a-91d4-4c0f-8b1a-2c5f9b4a1012'
+    UnderageError:
+      description: Âge inférieur à 18 ans interdit (R4)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            statusCode: 403
+            errorCode: UNDERAGE_NOT_ALLOWED
+            message: OANYEH est réservé aux personnes âgées de 18 ans et plus.
+            details: {}
+            timestamp: '2026-11-28T10:30:00.000Z'
+            requestId: '7f3c8b2a-91d4-4c0f-8b1a-2c5f9b4a1012'
+    TierNotRevealedError:
+      description: Palier non encore révélé car les deux participants n'ont pas répondu (R1)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            statusCode: 403
+            errorCode: TIER_NOT_REVEALED
+            message: Les réponses seront révélées dès que vous aurez tous les deux terminé ce palier.
+            details: {}
+            timestamp: '2026-11-28T10:30:00.000Z'
+            requestId: '7f3c8b2a-91d4-4c0f-8b1a-2c5f9b4a1012'
+    NotFoundError:
+      description: Ressource introuvable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+    ConflictError:
+      description: Conflit d'état métier
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+    RateLimitError:
+      description: Trop de requêtes
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+
+  schemas:
+    # -------------------------------------------------------------------------
+    # SHARED & ENUMS
+    # -------------------------------------------------------------------------
+    ApiErrorResponse:
+      type: object
+      required: [statusCode, errorCode, message, timestamp, requestId]
+      properties:
+        statusCode:
+          type: integer
+        errorCode:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+
+    PagePaginationMeta:
+      type: object
+      required: [page, limit, total, totalPages]
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+
+    HealthResponse:
+      type: object
+      required: [status, database, redis, timestamp]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        database:
+          type: string
+          enum: [up, down]
+        redis:
+          type: string
+          enum: [up, down]
+        timestamp:
+          type: string
+          format: date-time
+
+    AccountRole:
+      type: string
+      enum: [USER, MODERATOR, ADMIN]
+    AccountStatus:
+      type: string
+      enum: [PENDING_VERIFICATION, ACTIVE, SUSPENDED, BANNED, DELETED]
+    VerificationChannel:
+      type: string
+      enum: [EMAIL]
+      description: MVP (D4) — vérification OTP par email uniquement (téléphone optionnel sans SMS OTP)
+    LocationFilterMode:
+      type: string
+      enum: [COUNTRY, RADIUS]
+      description: D7 — filtrage par pays par défaut (COUNTRY) ou par rayon géographique optionnel (RADIUS)
+    RelationshipMode:
+      type: string
+      enum: [DATING, FRIENDSHIP, BOTH]
+    FaithPreference:
+      type: string
+      enum: [WITH_FAITH, WITHOUT_FAITH]
+    Gender:
+      type: string
+      enum: [WOMAN, MAN, NON_BINARY, PREFER_NOT_TO_SAY]
+    ConsentType:
+      type: string
+      enum:
+        - TERMS_OF_SERVICE
+        - PRIVACY_POLICY
+        - AGE_DECLARATION_18_PLUS
+        - SENSITIVE_DATA_FAITH_AND_VALUES
+        - AI_SUMMARY_PROCESSING
+    DecisionType:
+      type: string
+      enum: [INTERESTED, PASS]
+    MatchMode:
+      type: string
+      enum: [DATING, FRIENDSHIP]
+    MatchStatus:
+      type: string
+      enum: [ACTIVE, UNMATCHED, BLOCKED]
+    QuestionCategory:
+      type: string
+      enum: [DAILY_LIFE, VALUES, COMMUNICATION, RELATIONSHIP_VISION, FAITH_AND_MEANING, FUTURE_PLANS]
+    QuestionType:
+      type: string
+      enum: [CHOICE_WITH_NOTE, SINGLE_CHOICE, OPEN_TEXT]
+    QuestionStatus:
+      type: string
+      enum: [DRAFT, PUBLISHED, ARCHIVED]
+    JourneyStatus:
+      type: string
+      enum: [ACTIVE, COMPLETED, UNMATCHED, BLOCKED]
+    TierStatus:
+      type: string
+      enum: [LOCKED, IN_PROGRESS, COMPLETED]
+    SummaryStatus:
+      type: string
+      enum: [PENDING, READY, FAILED]
+    SummarySource:
+      type: string
+      enum: [AI_EXTERNAL, HEURISTIC_FALLBACK]
+    ReportContextType:
+      type: string
+      enum: [PROFILE, CHAT_MESSAGE, JOURNEY_ANSWER]
+    ReportReason:
+      type: string
+      enum: [HARASSMENT, INAPPROPRIATE_CONTENT, UNDERAGE_SUSPECTED, SPAM_SCAM, HATE_SPEECH, OTHER]
+    ReportStatus:
+      type: string
+      enum: [OPEN, IN_REVIEW, RESOLVED, DISMISSED]
+    ModerationAction:
+      type: string
+      enum: [NONE, WARNING, SUSPEND_USER, BAN_USER]
+
+    # -------------------------------------------------------------------------
+    # AUTH (B1)
+    # -------------------------------------------------------------------------
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+        - birthDate
+        - acceptedTermsVersion
+        - acceptedPrivacyVersion
+      properties:
+        email:
+          type: string
+          format: email
+          example: sarah@exemple.fr
+        phoneE164:
+          type: string
+          nullable: true
+          pattern: '^\+[1-9]\d{6,14}$'
+          example: '+33612345678'
+        password:
+          type: string
+          minLength: 10
+          maxLength: 128
+          example: 'MotDePasseTresSur2026!'
+        birthDate:
+          type: string
+          format: date
+          example: '1997-05-14'
+        acceptedTermsVersion:
+          type: string
+          example: '2026-11'
+        acceptedPrivacyVersion:
+          type: string
+          example: '2026-11'
+
+    RegisterResponse:
+      type: object
+      required: [userId, status, verificationChannel, verificationExpiresAt]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        verificationChannel:
+          $ref: '#/components/schemas/VerificationChannel'
+        verificationExpiresAt:
+          type: string
+          format: date-time
+
+    VerifyContactRequest:
+      type: object
+      required: [email, channel, code]
+      properties:
+        email:
+          type: string
+          format: email
+        channel:
+          $ref: '#/components/schemas/VerificationChannel'
+        code:
+          type: string
+          minLength: 6
+          maxLength: 6
+          example: '482910'
+
+    ResendVerificationRequest:
+      type: object
+      required: [email, channel]
+      properties:
+        email:
+          type: string
+          format: email
+        channel:
+          $ref: '#/components/schemas/VerificationChannel'
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    RefreshTokenRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+
+    AuthUserView:
+      type: object
+      required: [id, email, role, status, emailVerified, phoneVerified, hasCompletedProfile, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/AccountRole'
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        emailVerified:
+          type: boolean
+        phoneVerified:
+          type: boolean
+        hasCompletedProfile:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    AuthTokensResponse:
+      type: object
+      required: [accessToken, refreshToken, expiresInSeconds, user]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresInSeconds:
+          type: integer
+          example: 900
+        user:
+          $ref: '#/components/schemas/AuthUserView'
+
+    # -------------------------------------------------------------------------
+    # PROFILE & CONSENTS (B2)
+    # -------------------------------------------------------------------------
+    ReferenceItem:
+      type: object
+      required: [key, label]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+
+    ProfileReferenceDataResponse:
+      type: object
+      required: [values, intentions]
+      properties:
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReferenceItem'
+        intentions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReferenceItem'
+
+    MyProfileResponse:
+      type: object
+      required:
+        - userId
+        - displayName
+        - age
+        - countryCode
+        - hasCoordinates
+        - gender
+        - seekingGenders
+        - relationshipMode
+        - faithPreference
+        - intentions
+        - values
+        - ageRangeMin
+        - ageRangeMax
+        - isDiscoverable
+        - updatedAt
+      properties:
+        userId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+          example: Sarah
+        bio:
+          type: string
+          nullable: true
+        city:
+          type: string
+          nullable: true
+          example: Lyon
+        countryCode:
+          type: string
+          example: FR
+        hasCoordinates:
+          type: boolean
+          description: Indique si des coordonnées géographiques optionnelles sont enregistrées (D7)
+        searchRadiusKm:
+          type: integer
+          minimum: 5
+          maximum: 500
+          nullable: true
+          description: Rayon de recherche géographique optionnel en km (null = filtrage par pays par défaut)
+        avatarUrl:
+          type: string
+          nullable: true
+        age:
+          type: integer
+          minimum: 18
+        gender:
+          $ref: '#/components/schemas/Gender'
+        seekingGenders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Gender'
+        relationshipMode:
+          $ref: '#/components/schemas/RelationshipMode'
+        faithPreference:
+          $ref: '#/components/schemas/FaithPreference'
+        intentions:
+          type: array
+          items:
+            type: string
+        values:
+          type: array
+          items:
+            type: string
+        ageRangeMin:
+          type: integer
+          minimum: 18
+        ageRangeMax:
+          type: integer
+          maximum: 99
+        isDiscoverable:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+
+    UpsertProfileRequest:
+      type: object
+      required:
+        - displayName
+        - gender
+        - relationshipMode
+        - faithPreference
+        - intentions
+        - values
+      properties:
+        displayName:
+          type: string
+          minLength: 2
+          maxLength: 40
+        bio:
+          type: string
+          nullable: true
+          maxLength: 500
+        city:
+          type: string
+          nullable: true
+          maxLength: 80
+        countryCode:
+          type: string
+          minLength: 2
+          maxLength: 2
+          default: FR
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          nullable: true
+          description: Coordonnée GPS optionnelle pour le filtrage par rayon (D7 — jamais exposée aux autres utilisateurs)
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          nullable: true
+          description: Coordonnée GPS optionnelle pour le filtrage par rayon (D7 — jamais exposée aux autres utilisateurs)
+        searchRadiusKm:
+          type: integer
+          minimum: 5
+          maximum: 500
+          nullable: true
+          description: Rayon de recherche optionnel en km ; null conserve le filtrage par pays par défaut (D7)
+        avatarUrl:
+          type: string
+          nullable: true
+          maxLength: 512
+        gender:
+          $ref: '#/components/schemas/Gender'
+        seekingGenders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Gender'
+        relationshipMode:
+          $ref: '#/components/schemas/RelationshipMode'
+        faithPreference:
+          $ref: '#/components/schemas/FaithPreference'
+        intentions:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            type: string
+        values:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            type: string
+        ageRangeMin:
+          type: integer
+          minimum: 18
+          default: 18
+        ageRangeMax:
+          type: integer
+          maximum: 99
+          default: 99
+        isDiscoverable:
+          type: boolean
+          default: true
+
+    UserConsentView:
+      type: object
+      required: [consentType, policyVersion, granted, grantedAt]
+      properties:
+        consentType:
+          $ref: '#/components/schemas/ConsentType'
+        policyVersion:
+          type: string
+        granted:
+          type: boolean
+        grantedAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    ConsentListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserConsentView'
+
+    RecordConsentRequest:
+      type: object
+      required: [consentType, policyVersion, granted]
+      properties:
+        consentType:
+          $ref: '#/components/schemas/ConsentType'
+        policyVersion:
+          type: string
+          example: '2026-11'
+        granted:
+          type: boolean
+
+    # -------------------------------------------------------------------------
+    # MATCHING & BLOCKS (B3)
+    # -------------------------------------------------------------------------
+    PublicPartnerProfileSummary:
+      type: object
+      required:
+        - userId
+        - displayName
+        - age
+        - countryCode
+        - relationshipMode
+        - faithPreference
+        - intentions
+        - values
+      properties:
+        userId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        age:
+          type: integer
+          minimum: 18
+        city:
+          type: string
+          nullable: true
+        countryCode:
+          type: string
+          example: FR
+        distanceKm:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: Distance approximative arrondie au km si les deux profils ont activé la géolocalisation (jamais lat/lng exactes — D7/R7)
+        bio:
+          type: string
+          nullable: true
+        avatarUrl:
+          type: string
+          nullable: true
+        relationshipMode:
+          $ref: '#/components/schemas/RelationshipMode'
+        faithPreference:
+          $ref: '#/components/schemas/FaithPreference'
+        intentions:
+          type: array
+          items:
+            type: string
+        values:
+          type: array
+          items:
+            type: string
+
+    DailySuggestionItem:
+      type: object
+      required: [suggestionId, rank, reasonTags, decided, profile]
+      properties:
+        suggestionId:
+          type: string
+          format: uuid
+        rank:
+          type: integer
+        reasonTags:
+          type: array
+          items:
+            type: string
+        decided:
+          type: boolean
+        profile:
+          $ref: '#/components/schemas/PublicPartnerProfileSummary'
+
+    DailySuggestionsResponse:
+      type: object
+      required: [suggestionDateUtc, dailyLimit, remainingQuota, items, pagination]
+      properties:
+        suggestionDateUtc:
+          type: string
+          format: date
+        dailyLimit:
+          type: integer
+          example: 5
+        remainingQuota:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DailySuggestionItem'
+        pagination:
+          $ref: '#/components/schemas/PagePaginationMeta'
+
+    SubmitDecisionRequest:
+      type: object
+      required: [targetUserId, decision, mode]
+      properties:
+        targetUserId:
+          type: string
+          format: uuid
+        decision:
+          $ref: '#/components/schemas/DecisionType'
+        mode:
+          $ref: '#/components/schemas/MatchMode'
+
+    SubmitDecisionResponse:
+      type: object
+      required: [decision, isMutualMatch]
+      properties:
+        decision:
+          $ref: '#/components/schemas/DecisionType'
+        isMutualMatch:
+          type: boolean
+        matchId:
+          type: string
+          format: uuid
+          nullable: true
+        journeyId:
+          type: string
+          format: uuid
+          nullable: true
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+
+    MatchItemView:
+      type: object
+      required: [matchId, journeyId, conversationId, effectiveMode, status, matchedAt, partner]
+      properties:
+        matchId:
+          type: string
+          format: uuid
+        journeyId:
+          type: string
+          format: uuid
+          nullable: true
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+        effectiveMode:
+          $ref: '#/components/schemas/MatchMode'
+        status:
+          $ref: '#/components/schemas/MatchStatus'
+        matchedAt:
+          type: string
+          format: date-time
+        partner:
+          $ref: '#/components/schemas/PublicPartnerProfileSummary'
+
+    MatchListResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MatchItemView'
+        pagination:
+          $ref: '#/components/schemas/PagePaginationMeta'
+
+    BlockUserRequest:
+      type: object
+      required: [blockedUserId]
+      properties:
+        blockedUserId:
+          type: string
+          format: uuid
+
+    BlockItemView:
+      type: object
+      required: [blockedUserId, displayName, createdAt]
+      properties:
+        blockedUserId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    BlockListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BlockItemView'
+
+    # -------------------------------------------------------------------------
+    # JOURNEY, ANSWERS (R1, R2, R3) & SUMMARY (R5)
+    # -------------------------------------------------------------------------
+    JourneyTierSummaryBadge:
+      type: object
+      required:
+        - tierNumber
+        - status
+        - questionsCount
+        - myAnsweredCount
+        - partnerAnsweredCount
+        - isRevealed
+      properties:
+        tierNumber:
+          type: integer
+          minimum: 1
+          maximum: 5
+        status:
+          $ref: '#/components/schemas/TierStatus'
+        questionsCount:
+          type: integer
+          minimum: 5
+        myAnsweredCount:
+          type: integer
+        partnerAnsweredCount:
+          type: integer
+        isRevealed:
+          type: boolean
+        unlockedAt:
+          type: string
+          format: date-time
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    JourneyListItemView:
+      type: object
+      required: [journeyId, matchId, mode, faithMode, status, currentTierNumber, totalTiers, partner, startedAt]
+      properties:
+        journeyId:
+          type: string
+          format: uuid
+        matchId:
+          type: string
+          format: uuid
+        mode:
+          $ref: '#/components/schemas/MatchMode'
+        faithMode:
+          $ref: '#/components/schemas/FaithPreference'
+        status:
+          $ref: '#/components/schemas/JourneyStatus'
+        currentTierNumber:
+          type: integer
+          minimum: 1
+          maximum: 5
+        totalTiers:
+          type: integer
+          example: 5
+        partner:
+          $ref: '#/components/schemas/PublicPartnerProfileSummary'
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    JourneyListResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/JourneyListItemView'
+        pagination:
+          $ref: '#/components/schemas/PagePaginationMeta'
+
+    JourneyDetailResponse:
+      type: object
+      required:
+        - journeyId
+        - matchId
+        - mode
+        - faithMode
+        - status
+        - currentTierNumber
+        - totalTiers
+        - partner
+        - tiers
+        - startedAt
+      properties:
+        journeyId:
+          type: string
+          format: uuid
+        matchId:
+          type: string
+          format: uuid
+        mode:
+          $ref: '#/components/schemas/MatchMode'
+        faithMode:
+          $ref: '#/components/schemas/FaithPreference'
+        status:
+          $ref: '#/components/schemas/JourneyStatus'
+        currentTierNumber:
+          type: integer
+          minimum: 1
+          maximum: 5
+        totalTiers:
+          type: integer
+          example: 5
+        partner:
+          $ref: '#/components/schemas/PublicPartnerProfileSummary'
+        tiers:
+          type: array
+          items:
+            $ref: '#/components/schemas/JourneyTierSummaryBadge'
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    QuestionOptionView:
+      type: object
+      required: [optionKey, label, orderIndex]
+      properties:
+        optionKey:
+          type: string
+        label:
+          type: string
+        orderIndex:
+          type: integer
+
+    AnswerPublicView:
+      type: object
+      required: [answerId, submittedAt]
+      properties:
+        answerId:
+          type: string
+          format: uuid
+        selectedOptionKey:
+          type: string
+          nullable: true
+        selectedOptionLabel:
+          type: string
+          nullable: true
+        textResponse:
+          type: string
+          nullable: true
+        submittedAt:
+          type: string
+          format: date-time
+
+    # IMPORTANT R1 : Ce schéma NE contient PAS de champ partnerAnswer.
+    TierQuestionView:
+      type: object
+      required:
+        - journeyQuestionId
+        - orderIndex
+        - category
+        - questionType
+        - promptText
+        - options
+        - partnerHasAnswered
+      properties:
+        journeyQuestionId:
+          type: string
+          format: uuid
+        orderIndex:
+          type: integer
+        category:
+          $ref: '#/components/schemas/QuestionCategory'
+        questionType:
+          $ref: '#/components/schemas/QuestionType'
+        promptText:
+          type: string
+        helperText:
+          type: string
+          nullable: true
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuestionOptionView'
+        myAnswer:
+          $ref: '#/components/schemas/AnswerPublicView'
+          nullable: true
+        partnerHasAnswered:
+          type: boolean
+
+    TierDetailResponse:
+      type: object
+      required:
+        - journeyId
+        - tierNumber
+        - totalTiers
+        - status
+        - isRevealed
+        - myAnsweredCount
+        - partnerAnsweredCount
+        - totalQuestions
+        - summaryAvailable
+        - questions
+      properties:
+        journeyId:
+          type: string
+          format: uuid
+        tierNumber:
+          type: integer
+        totalTiers:
+          type: integer
+        status:
+          $ref: '#/components/schemas/TierStatus'
+        isRevealed:
+          type: boolean
+        myAnsweredCount:
+          type: integer
+        partnerAnsweredCount:
+          type: integer
+        totalQuestions:
+          type: integer
+          minimum: 5
+        summaryAvailable:
+          type: boolean
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/TierQuestionView'
+
+    SubmitAnswerRequest:
+      type: object
+      properties:
+        selectedOptionKey:
+          type: string
+          nullable: true
+          maxLength: 64
+        textResponse:
+          type: string
+          nullable: true
+          maxLength: 600
+
+    # IMPORTANT R1 : Aucun champ partnerAnswer dans SubmitAnswerResponse.
+    SubmitAnswerResponse:
+      type: object
+      required:
+        - myAnswer
+        - tierNumber
+        - tierStatus
+        - myAnsweredCount
+        - totalQuestions
+        - justRevealed
+        - nextTierUnlocked
+      properties:
+        myAnswer:
+          $ref: '#/components/schemas/AnswerPublicView'
+        tierNumber:
+          type: integer
+        tierStatus:
+          $ref: '#/components/schemas/TierStatus'
+        myAnsweredCount:
+          type: integer
+        totalQuestions:
+          type: integer
+          minimum: 5
+        justRevealed:
+          type: boolean
+        nextTierUnlocked:
+          type: boolean
+        unlockedTierNumber:
+          type: integer
+          nullable: true
+
+    RevealedQuestionAnswerPair:
+      type: object
+      required:
+        - journeyQuestionId
+        - orderIndex
+        - category
+        - promptText
+        - myAnswer
+        - partnerAnswer
+      properties:
+        journeyQuestionId:
+          type: string
+          format: uuid
+        orderIndex:
+          type: integer
+        category:
+          $ref: '#/components/schemas/QuestionCategory'
+        promptText:
+          type: string
+        myAnswer:
+          $ref: '#/components/schemas/AnswerPublicView'
+        partnerAnswer:
+          $ref: '#/components/schemas/AnswerPublicView'
+
+    TierRevelationResponse:
+      type: object
+      required: [journeyId, tierNumber, totalTiers, revealedAt, nextTierUnlocked, items]
+      properties:
+        journeyId:
+          type: string
+          format: uuid
+        tierNumber:
+          type: integer
+        totalTiers:
+          type: integer
+        revealedAt:
+          type: string
+          format: date-time
+        nextTierUnlocked:
+          type: boolean
+        nextTierNumber:
+          type: integer
+          nullable: true
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RevealedQuestionAnswerPair'
+
+    TierSummaryResponse:
+      type: object
+      required:
+        - journeyId
+        - tierNumber
+        - status
+        - source
+        - sharedPoints
+        - topicsToExplore
+        - suggestedIcebreakers
+      properties:
+        journeyId:
+          type: string
+          format: uuid
+        tierNumber:
+          type: integer
+        status:
+          $ref: '#/components/schemas/SummaryStatus'
+        source:
+          $ref: '#/components/schemas/SummarySource'
+        headline:
+          type: string
+          nullable: true
+          example: Beaucoup en commun
+        summaryText:
+          type: string
+          nullable: true
+          example: Vous valorisez tous deux le dialogue et la considération.
+        sharedPoints:
+          type: array
+          items:
+            type: string
+        topicsToExplore:
+          type: array
+          items:
+            type: string
+          example: [Famille, Finances, Vision à 5 ans]
+        suggestedIcebreakers:
+          type: array
+          items:
+            type: string
+        convergencePercentage:
+          type: integer
+          minimum: 0
+          maximum: 100
+          nullable: true
+          description: >
+            Indice thématique de points communs affiché à la révélation (D3 : systématiquement renseigné
+            de 0 à 100 dès que status = READY ; null uniquement pendant PENDING/FAILED ; jamais une note morale — R5)
+        generatedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    # -------------------------------------------------------------------------
+    # CHAT (B7)
+    # -------------------------------------------------------------------------
+    MessageView:
+      type: object
+      required: [messageId, conversationId, senderId, body, createdAt]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        senderId:
+          type: string
+          format: uuid
+        body:
+          type: string
+        readAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    ConversationListItemView:
+      type: object
+      required: [conversationId, matchId, isReadOnly, unreadCount, partner]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        matchId:
+          type: string
+          format: uuid
+        isReadOnly:
+          type: boolean
+        unreadCount:
+          type: integer
+        lastMessage:
+          $ref: '#/components/schemas/MessageView'
+          nullable: true
+        lastMessageAt:
+          type: string
+          format: date-time
+          nullable: true
+        partner:
+          $ref: '#/components/schemas/PublicPartnerProfileSummary'
+
+    ConversationListResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConversationListItemView'
+        pagination:
+          $ref: '#/components/schemas/PagePaginationMeta'
+
+    MessageCursorResponse:
+      type: object
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MessageView'
+        nextCursor:
+          type: string
+          nullable: true
+        hasMore:
+          type: boolean
+
+    SendMessageRequest:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+
+    MarkReadRequest:
+      type: object
+      required: [lastReadMessageId]
+      properties:
+        lastReadMessageId:
+          type: string
+          format: uuid
+
+    # -------------------------------------------------------------------------
+    # SAFETY & RGPD (B8)
+    # -------------------------------------------------------------------------
+    CreateReportRequest:
+      type: object
+      required: [reportedUserId, contextType, reason]
+      properties:
+        reportedUserId:
+          type: string
+          format: uuid
+        contextType:
+          $ref: '#/components/schemas/ReportContextType'
+        contextId:
+          type: string
+          format: uuid
+          nullable: true
+        reason:
+          $ref: '#/components/schemas/ReportReason'
+        details:
+          type: string
+          nullable: true
+          maxLength: 1000
+        alsoBlock:
+          type: boolean
+          default: true
+
+    ReportCreatedResponse:
+      type: object
+      required: [reportId, status, blocked, createdAt]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/ReportStatus'
+        blocked:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    DeleteAccountRequest:
+      type: object
+      required: [currentPassword, confirmationText]
+      properties:
+        currentPassword:
+          type: string
+        confirmationText:
+          type: string
+          example: SUPPRIMER
+
+    ExportedOwnAnswerView:
+      type: object
+      required: [journeyId, tierNumber, promptText, submittedAt]
+      properties:
+        journeyId:
+          type: string
+          format: uuid
+        tierNumber:
+          type: integer
+        promptText:
+          type: string
+        selectedOptionLabel:
+          type: string
+          nullable: true
+        textResponse:
+          type: string
+          nullable: true
+        submittedAt:
+          type: string
+          format: date-time
+
+    ExportedOwnMessageView:
+      type: object
+      required: [conversationId, body, createdAt]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    # IMPORTANT R1 : Contient UNIQUEMENT les données propres à l'utilisateur appelant.
+    UserDataExportResponse:
+      type: object
+      required: [exportedAt, account, profile, consents, ownAnswers, ownMessages]
+      properties:
+        exportedAt:
+          type: string
+          format: date-time
+        account:
+          $ref: '#/components/schemas/AuthUserView'
+        profile:
+          $ref: '#/components/schemas/MyProfileResponse'
+          nullable: true
+        consents:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserConsentView'
+        ownAnswers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExportedOwnAnswerView'
+        ownMessages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExportedOwnMessageView'
+
+    # -------------------------------------------------------------------------
+    # ADMIN BACK-OFFICE (B9)
+    # -------------------------------------------------------------------------
+    AdminQuestionOptionInput:
+      type: object
+      required: [optionKey, label, orderIndex]
+      properties:
+        optionKey:
+          type: string
+          maxLength: 64
+        label:
+          type: string
+          maxLength: 160
+        orderIndex:
+          type: integer
+          minimum: 1
+
+    AdminQuestionVariantInput:
+      type: object
+      required: [promptText, options]
+      properties:
+        promptText:
+          type: string
+          minLength: 5
+          maxLength: 500
+        helperText:
+          type: string
+          nullable: true
+          maxLength: 300
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminQuestionOptionInput'
+
+    AdminCreateQuestionRequest:
+      type: object
+      required: [code, tierNumber, category, questionType, withFaith, withoutFaith]
+      properties:
+        code:
+          type: string
+          maxLength: 64
+          example: T2_VALUES_CORE_01
+        tierNumber:
+          type: integer
+          minimum: 1
+          maximum: 5
+        category:
+          $ref: '#/components/schemas/QuestionCategory'
+        questionType:
+          $ref: '#/components/schemas/QuestionType'
+        withFaith:
+          $ref: '#/components/schemas/AdminQuestionVariantInput'
+        withoutFaith:
+          $ref: '#/components/schemas/AdminQuestionVariantInput'
+
+    AdminUpdateQuestionRequest:
+      type: object
+      properties:
+        tierNumber:
+          type: integer
+          minimum: 1
+          maximum: 5
+        category:
+          $ref: '#/components/schemas/QuestionCategory'
+        questionType:
+          $ref: '#/components/schemas/QuestionType'
+        withFaith:
+          $ref: '#/components/schemas/AdminQuestionVariantInput'
+        withoutFaith:
+          $ref: '#/components/schemas/AdminQuestionVariantInput'
+
+    AdminUpdateQuestionStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/QuestionStatus'
+
+    AdminQuestionView:
+      type: object
+      required: [id, code, tierNumber, category, questionType, status, withFaith, withoutFaith, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        tierNumber:
+          type: integer
+        category:
+          $ref: '#/components/schemas/QuestionCategory'
+        questionType:
+          $ref: '#/components/schemas/QuestionType'
+        status:
+          $ref: '#/components/schemas/QuestionStatus'
+        withFaith:
+          $ref: '#/components/schemas/AdminQuestionVariantInput'
+        withoutFaith:
+          $ref: '#/components/schemas/AdminQuestionVariantInput'
+        updatedAt:
+          type: string
+          format: date-time
+
+    AdminQuestionListResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminQuestionView'
+        pagination:
+          $ref: '#/components/schemas/PagePaginationMeta'
+
+    AdminReportSummaryView:
+      type: object
+      required: [reportId, contextType, reason, status, reportedUserId, createdAt]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        contextType:
+          $ref: '#/components/schemas/ReportContextType'
+        reason:
+          $ref: '#/components/schemas/ReportReason'
+        status:
+          $ref: '#/components/schemas/ReportStatus'
+        reportedUserId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+
+    AdminReportListResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminReportSummaryView'
+        pagination:
+          $ref: '#/components/schemas/PagePaginationMeta'
+
+    AdminReportDetailResponse:
+      type: object
+      required:
+        - reportId
+        - reporterId
+        - reportedUserId
+        - contextType
+        - reason
+        - status
+        - createdAt
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        reporterId:
+          type: string
+          format: uuid
+        reportedUserId:
+          type: string
+          format: uuid
+        contextType:
+          $ref: '#/components/schemas/ReportContextType'
+        contextId:
+          type: string
+          format: uuid
+          nullable: true
+        reportedSnippet:
+          type: string
+          nullable: true
+        reason:
+          $ref: '#/components/schemas/ReportReason'
+        details:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/ReportStatus'
+        moderationAction:
+          $ref: '#/components/schemas/ModerationAction'
+          nullable: true
+        moderatorNote:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    AdminResolveReportRequest:
+      type: object
+      required: [status, moderationAction]
+      properties:
+        status:
+          type: string
+          enum: [IN_REVIEW, RESOLVED, DISMISSED]
+        moderationAction:
+          $ref: '#/components/schemas/ModerationAction'
+        moderatorNote:
+          type: string
+          nullable: true
+          maxLength: 1000
+        suspensionDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+          nullable: true

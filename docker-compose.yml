@@ -1,0 +1,108 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: oanyeh-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: oanyeh
+      POSTGRES_PASSWORD: oanyeh_dev_password
+      POSTGRES_DB: oanyeh
+    ports:
+      - '5432:5432'
+    volumes:
+      - oanyeh_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U oanyeh -d oanyeh']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: oanyeh-redis
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    volumes:
+      - oanyeh_redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: oanyeh-mailpit
+    restart: unless-stopped
+    ports:
+      - '1025:1025'
+      - '8025:8025'
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: oanyeh-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      DATABASE_URL: postgresql://oanyeh:oanyeh_dev_password@postgres:5432/oanyeh?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_ACCESS_SECRET: dev-access-secret-replace-in-production-32chars
+      JWT_REFRESH_SECRET: dev-refresh-secret-replace-in-production-32chars
+      JWT_ACCESS_TTL_SECONDS: 900
+      JWT_REFRESH_TTL_SECONDS: 2592000
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_SECURE: 'false'
+      SMTP_FROM: no-reply@oanyeh.local
+      MATCHING_DAILY_SUGGESTION_LIMIT: 5
+      AI_PROVIDER: heuristic
+      SWAGGER_ENABLED: 'true'
+    ports:
+      - '3000:3000'
+    command: sh -c "npx prisma migrate deploy && node dist/main.js"
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: oanyeh-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      PORT: 3001
+      DATABASE_URL: postgresql://oanyeh:oanyeh_dev_password@postgres:5432/oanyeh?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_ACCESS_SECRET: dev-access-secret-replace-in-production-32chars
+      JWT_REFRESH_SECRET: dev-refresh-secret-replace-in-production-32chars
+      JWT_ACCESS_TTL_SECONDS: 900
+      JWT_REFRESH_TTL_SECONDS: 2592000
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_SECURE: 'false'
+      SMTP_FROM: no-reply@oanyeh.local
+      MATCHING_DAILY_SUGGESTION_LIMIT: 5
+      AI_PROVIDER: heuristic
+      SWAGGER_ENABLED: 'false'
+    command: node dist/main.js
+
+volumes:
+  oanyeh_postgres_data:
+  oanyeh_redis_data:

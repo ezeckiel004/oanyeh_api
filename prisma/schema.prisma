@@ -1,0 +1,616 @@
+// ============================================================================
+// OANYEH — Schéma de données Prisma (PostgreSQL) — Contrat gelé Phase 0
+// ============================================================================
+// Stratégie de migration :
+// 1. Développement & CI : `npx prisma migrate dev` crée les migrations SQL versionnées
+//    dans `backend/prisma/migrations/` à partir de ce fichier gelé.
+// 2. Migration manuelle complémentaire OBLIGATOIRE dans la migration initiale (B0) :
+//    Ajouter les contraintes SQL CHECK suivantes non exprimables nativement en DSL Prisma :
+//    - ALTER TABLE "matches" ADD CONSTRAINT "chk_matches_canonical_order" CHECK ("user_low_id" < "user_high_id");
+//    - ALTER TABLE "user_blocks" ADD CONSTRAINT "chk_blocks_not_self" CHECK ("blocker_user_id" <> "blocked_user_id");
+//    - ALTER TABLE "match_decisions" ADD CONSTRAINT "chk_decisions_not_self" CHECK ("from_user_id" <> "to_user_id");
+//    - ALTER TABLE "user_profiles" ADD CONSTRAINT "chk_profile_age_range" CHECK ("age_range_min" >= 18 AND "age_range_max" >= "age_range_min");
+//    - ALTER TABLE "user_profiles" ADD CONSTRAINT "chk_profile_search_radius" CHECK ("search_radius_km" IS NULL OR ("search_radius_km" BETWEEN 5 AND 500));
+//    - ALTER TABLE "journey_tier_progress" ADD CONSTRAINT "chk_tier_number_range" CHECK ("tier_number" BETWEEN 1 AND 5);
+//    - ALTER TABLE "journey_tier_progress" ADD CONSTRAINT "chk_tier_questions_min_5" CHECK ("questions_count" >= 5);
+// 3. Production : `npx prisma migrate deploy` uniquement (jamais `db push`), précédé d'un backup.
+// 4. Rétention & RGPD (R4) : la suppression de compte (B8) purge les tokens/codes/suggestions,
+//    anonymise les PII dans `users` et `user_profiles`, et clôture les matchs/duos/conversations.
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------------------
+// ENUMS
+// ----------------------------------------------------------------------------
+
+enum AccountRole {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum AccountStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+  BANNED
+  DELETED
+}
+
+enum VerificationChannel {
+  EMAIL
+  PHONE
+}
+
+enum RelationshipMode {
+  DATING
+  FRIENDSHIP
+  BOTH
+}
+
+enum FaithPreference {
+  WITH_FAITH
+  WITHOUT_FAITH
+}
+
+enum Gender {
+  WOMAN
+  MAN
+  NON_BINARY
+  PREFER_NOT_TO_SAY
+}
+
+enum ConsentType {
+  TERMS_OF_SERVICE
+  PRIVACY_POLICY
+  AGE_DECLARATION_18_PLUS
+  SENSITIVE_DATA_FAITH_AND_VALUES
+  AI_SUMMARY_PROCESSING
+}
+
+enum DecisionType {
+  INTERESTED
+  PASS
+}
+
+enum MatchMode {
+  DATING
+  FRIENDSHIP
+}
+
+enum MatchStatus {
+  ACTIVE
+  UNMATCHED
+  BLOCKED
+}
+
+enum QuestionCategory {
+  DAILY_LIFE
+  VALUES
+  COMMUNICATION
+  RELATIONSHIP_VISION
+  FAITH_AND_MEANING
+  FUTURE_PLANS
+}
+
+enum QuestionType {
+  CHOICE_WITH_NOTE
+  SINGLE_CHOICE
+  OPEN_TEXT
+}
+
+enum QuestionStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum JourneyStatus {
+  ACTIVE
+  COMPLETED
+  UNMATCHED
+  BLOCKED
+}
+
+enum TierStatus {
+  LOCKED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum SummaryStatus {
+  PENDING
+  READY
+  FAILED
+}
+
+enum SummarySource {
+  AI_EXTERNAL
+  HEURISTIC_FALLBACK
+}
+
+enum ReportContextType {
+  PROFILE
+  CHAT_MESSAGE
+  JOURNEY_ANSWER
+}
+
+enum ReportReason {
+  HARASSMENT
+  INAPPROPRIATE_CONTENT
+  UNDERAGE_SUSPECTED
+  SPAM_SCAM
+  HATE_SPEECH
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+enum ModerationAction {
+  NONE
+  WARNING
+  SUSPEND_USER
+  BAN_USER
+}
+
+// ----------------------------------------------------------------------------
+// B1 — AUTH
+// ----------------------------------------------------------------------------
+
+model User {
+  id              String        @id @default(uuid()) @db.Uuid
+  email           String        @unique @db.VarChar(320)
+  phoneE164       String?       @unique @map("phone_e164") @db.VarChar(20)
+  passwordHash    String        @map("password_hash") @db.VarChar(255)
+  birthDate       DateTime      @map("birth_date") @db.Date
+  role            AccountRole   @default(USER)
+  status          AccountStatus @default(PENDING_VERIFICATION)
+  emailVerifiedAt DateTime?     @map("email_verified_at") @db.Timestamptz(6)
+  phoneVerifiedAt DateTime?     @map("phone_verified_at") @db.Timestamptz(6)
+  suspendedUntil  DateTime?     @map("suspended_until") @db.Timestamptz(6)
+  deletedAt       DateTime?     @map("deleted_at") @db.Timestamptz(6)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  profile             UserProfile?
+  verificationCodes   VerificationCode[]
+  refreshTokens       RefreshToken[]
+  consents            UserConsent[]
+  suggestionsReceived DailySuggestion[]  @relation("SuggestionRecipient")
+  suggestionsTarget   DailySuggestion[]  @relation("SuggestionTarget")
+  decisionsSent       MatchDecision[]    @relation("DecisionFrom")
+  decisionsReceived   MatchDecision[]    @relation("DecisionTo")
+  blocksInitiated     UserBlock[]        @relation("BlockBlocker")
+  blocksReceived      UserBlock[]        @relation("BlockBlocked")
+  matchesAsLow        Match[]            @relation("MatchUserLow")
+  matchesAsHigh       Match[]            @relation("MatchUserHigh")
+  journeysAsA         DuoJourney[]       @relation("JourneyParticipantA")
+  journeysAsB         DuoJourney[]       @relation("JourneyParticipantB")
+  journeyAnswers      JourneyAnswer[]
+  conversationsAsA    Conversation[]     @relation("ConversationParticipantA")
+  conversationsAsB    Conversation[]     @relation("ConversationParticipantB")
+  messagesSent        Message[]
+  reportsFiled        Report[]           @relation("ReportReporter")
+  reportsReceived     Report[]           @relation("ReportReported")
+  reportsReviewed     Report[]           @relation("ReportReviewer")
+  moderationLogsActor ModerationLog[]    @relation("ModerationActor")
+  moderationLogsSubj  ModerationLog[]    @relation("ModerationSubject")
+
+  @@index([status])
+  @@map("users")
+}
+
+model VerificationCode {
+  id         String              @id @default(uuid()) @db.Uuid
+  userId     String              @map("user_id") @db.Uuid
+  // MVP (D4) : vérification OTP par EMAIL obligatoire ; PHONE réservé post-MVP (sans SMS OTP initial).
+  channel    VerificationChannel @default(EMAIL)
+  target     String              @db.VarChar(320)
+  codeHash   String              @map("code_hash") @db.VarChar(255)
+  attempts   Int                 @default(0)
+  expiresAt  DateTime            @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime?           @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, channel, consumedAt])
+  @@map("verification_codes")
+}
+
+model RefreshToken {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  tokenFamilyId String    @map("token_family_id") @db.Uuid
+  tokenHash     String    @unique @map("token_hash") @db.VarChar(255)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedById  String?   @map("replaced_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([tokenFamilyId])
+  @@map("refresh_tokens")
+}
+
+// ----------------------------------------------------------------------------
+// B2 — PROFILES & CONSENTS (R3, R4)
+// ----------------------------------------------------------------------------
+
+model UserProfile {
+  userId           String           @id @map("user_id") @db.Uuid
+  displayName      String           @map("display_name") @db.VarChar(40)
+  bio              String?          @db.VarChar(500)
+  city             String?          @db.VarChar(80)
+  countryCode      String           @default("FR") @map("country_code") @db.Char(2)
+  latitude         Float?           @db.DoublePrecision
+  longitude        Float?           @db.DoublePrecision
+  searchRadiusKm   Int?             @map("search_radius_km")
+  avatarUrl        String?          @map("avatar_url") @db.VarChar(512)
+  gender           Gender
+  seekingGenders   Gender[]         @default([]) @map("seeking_genders")
+  relationshipMode RelationshipMode @map("relationship_mode")
+  faithPreference  FaithPreference  @default(WITHOUT_FAITH) @map("faith_preference")
+  intentions       String[]         @default([])
+  values           String[]         @default([])
+  ageRangeMin      Int              @default(18) @map("age_range_min")
+  ageRangeMax      Int              @default(99) @map("age_range_max")
+  isDiscoverable   Boolean          @default(false) @map("is_discoverable")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([isDiscoverable, relationshipMode, faithPreference, countryCode])
+  @@map("user_profiles")
+}
+
+model UserConsent {
+  id            String      @id @default(uuid()) @db.Uuid
+  userId        String      @map("user_id") @db.Uuid
+  consentType   ConsentType @map("consent_type")
+  policyVersion String      @map("policy_version") @db.VarChar(32)
+  grantedAt     DateTime    @default(now()) @map("granted_at") @db.Timestamptz(6)
+  revokedAt     DateTime?   @map("revoked_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, consentType, revokedAt])
+  @@map("user_consents")
+}
+
+// ----------------------------------------------------------------------------
+// B3 — MATCHING & BLOCKS
+// ----------------------------------------------------------------------------
+
+model DailySuggestion {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  suggestedUserId   String   @map("suggested_user_id") @db.Uuid
+  suggestionDateUtc DateTime @map("suggestion_date_utc") @db.Date
+  rank              Int
+  reasonTags        String[] @default([]) @map("reason_tags")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user          User @relation("SuggestionRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  suggestedUser User @relation("SuggestionTarget", fields: [suggestedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, suggestionDateUtc, suggestedUserId])
+  @@index([userId, suggestionDateUtc, rank])
+  @@map("daily_suggestions")
+}
+
+model MatchDecision {
+  id         String       @id @default(uuid()) @db.Uuid
+  fromUserId String       @map("from_user_id") @db.Uuid
+  toUserId   String       @map("to_user_id") @db.Uuid
+  decision   DecisionType
+  mode       MatchMode
+  decidedAt  DateTime     @default(now()) @map("decided_at") @db.Timestamptz(6)
+
+  fromUser User @relation("DecisionFrom", fields: [fromUserId], references: [id], onDelete: Cascade)
+  toUser   User @relation("DecisionTo", fields: [toUserId], references: [id], onDelete: Cascade)
+
+  @@unique([fromUserId, toUserId])
+  @@index([toUserId, decision])
+  @@map("match_decisions")
+}
+
+model UserBlock {
+  id            String   @id @default(uuid()) @db.Uuid
+  blockerUserId String   @map("blocker_user_id") @db.Uuid
+  blockedUserId String   @map("blocked_user_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  blocker User @relation("BlockBlocker", fields: [blockerUserId], references: [id], onDelete: Cascade)
+  blocked User @relation("BlockBlocked", fields: [blockedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerUserId, blockedUserId])
+  @@index([blockedUserId])
+  @@map("user_blocks")
+}
+
+model Match {
+  id            String      @id @default(uuid()) @db.Uuid
+  userLowId     String      @map("user_low_id") @db.Uuid
+  userHighId    String      @map("user_high_id") @db.Uuid
+  effectiveMode MatchMode   @map("effective_mode")
+  status        MatchStatus @default(ACTIVE)
+  matchedAt     DateTime    @default(now()) @map("matched_at") @db.Timestamptz(6)
+  closedAt      DateTime?   @map("closed_at") @db.Timestamptz(6)
+  closedById    String?     @map("closed_by_id") @db.Uuid
+
+  userLow      User          @relation("MatchUserLow", fields: [userLowId], references: [id], onDelete: Restrict)
+  userHigh     User          @relation("MatchUserHigh", fields: [userHighId], references: [id], onDelete: Restrict)
+  journey      DuoJourney?
+  conversation Conversation?
+
+  @@unique([userLowId, userHighId])
+  @@index([userLowId, status])
+  @@index([userHighId, status])
+  @@map("matches")
+}
+
+// ----------------------------------------------------------------------------
+// B4 & B9 — QUESTIONS (R3 : doubles variantes obligatoires) & DUO JOURNEY (R2)
+// ----------------------------------------------------------------------------
+
+model Question {
+  id           String           @id @default(uuid()) @db.Uuid
+  code         String           @unique @db.VarChar(64)
+  tierNumber   Int              @map("tier_number")
+  category     QuestionCategory
+  questionType QuestionType     @map("question_type")
+  status       QuestionStatus   @default(DRAFT)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  variants         QuestionVariant[]
+  journeyQuestions JourneyQuestion[]
+
+  @@index([tierNumber, status])
+  @@map("questions")
+}
+
+model QuestionVariant {
+  id         String          @id @default(uuid()) @db.Uuid
+  questionId String          @map("question_id") @db.Uuid
+  faithMode  FaithPreference @map("faith_mode")
+  promptText String          @map("prompt_text") @db.VarChar(500)
+  helperText String?         @map("helper_text") @db.VarChar(300)
+
+  question Question         @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  options  QuestionOption[]
+
+  @@unique([questionId, faithMode])
+  @@map("question_variants")
+}
+
+model QuestionOption {
+  id         String @id @default(uuid()) @db.Uuid
+  variantId  String @map("variant_id") @db.Uuid
+  optionKey  String @map("option_key") @db.VarChar(64)
+  label      String @db.VarChar(160)
+  orderIndex Int    @map("order_index")
+
+  variant QuestionVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([variantId, optionKey])
+  @@index([variantId, orderIndex])
+  @@map("question_options")
+}
+
+model DuoJourney {
+  id                String          @id @default(uuid()) @db.Uuid
+  matchId           String          @unique @map("match_id") @db.Uuid
+  participantAId    String          @map("participant_a_id") @db.Uuid
+  participantBId    String          @map("participant_b_id") @db.Uuid
+  mode              MatchMode
+  faithMode         FaithPreference @map("faith_mode")
+  status            JourneyStatus   @default(ACTIVE)
+  currentTierNumber Int             @default(1) @map("current_tier_number")
+  totalTiers        Int             @default(5) @map("total_tiers")
+  startedAt         DateTime        @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt       DateTime?       @map("completed_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  match        Match                 @relation(fields: [matchId], references: [id], onDelete: Restrict)
+  participantA User                  @relation("JourneyParticipantA", fields: [participantAId], references: [id], onDelete: Restrict)
+  participantB User                  @relation("JourneyParticipantB", fields: [participantBId], references: [id], onDelete: Restrict)
+  tiers        JourneyTierProgress[]
+  answers      JourneyAnswer[]
+  summaries    TierSummary[]
+
+  @@index([participantAId, status])
+  @@index([participantBId, status])
+  @@map("duo_journeys")
+}
+
+model JourneyTierProgress {
+  id             String     @id @default(uuid()) @db.Uuid
+  journeyId      String     @map("journey_id") @db.Uuid
+  tierNumber     Int        @map("tier_number")
+  status         TierStatus @default(LOCKED)
+  questionsCount Int        @default(5) @map("questions_count")
+  unlockedAt     DateTime?  @map("unlocked_at") @db.Timestamptz(6)
+  completedAt    DateTime?  @map("completed_at") @db.Timestamptz(6)
+
+  journey   DuoJourney        @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  questions JourneyQuestion[]
+  answers   JourneyAnswer[]
+  summary   TierSummary?
+
+  @@unique([journeyId, tierNumber])
+  @@index([journeyId, status])
+  @@map("journey_tier_progress")
+}
+
+model JourneyQuestion {
+  id             String @id @default(uuid()) @db.Uuid
+  tierProgressId String @map("tier_progress_id") @db.Uuid
+  questionId     String @map("question_id") @db.Uuid
+  orderIndex     Int    @map("order_index")
+
+  tierProgress JourneyTierProgress @relation(fields: [tierProgressId], references: [id], onDelete: Cascade)
+  question     Question            @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  answers      JourneyAnswer[]
+
+  @@unique([tierProgressId, orderIndex])
+  @@unique([tierProgressId, questionId])
+  @@map("journey_questions")
+}
+
+// ----------------------------------------------------------------------------
+// B5 — ANSWERS (R1 : révélation différée côté serveur, immuable après soumission)
+// ----------------------------------------------------------------------------
+
+model JourneyAnswer {
+  id                String   @id @default(uuid()) @db.Uuid
+  journeyId         String   @map("journey_id") @db.Uuid
+  tierProgressId    String   @map("tier_progress_id") @db.Uuid
+  journeyQuestionId String   @map("journey_question_id") @db.Uuid
+  authorUserId      String   @map("author_user_id") @db.Uuid
+  selectedOptionKey String?  @map("selected_option_key") @db.VarChar(64)
+  textResponse      String?  @map("text_response") @db.VarChar(600)
+  submittedAt       DateTime @default(now()) @map("submitted_at") @db.Timestamptz(6)
+
+  journey         DuoJourney          @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  tierProgress    JourneyTierProgress @relation(fields: [tierProgressId], references: [id], onDelete: Cascade)
+  journeyQuestion JourneyQuestion     @relation(fields: [journeyQuestionId], references: [id], onDelete: Cascade)
+  author          User                @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@unique([journeyQuestionId, authorUserId])
+  @@index([tierProgressId, authorUserId])
+  @@index([journeyId, authorUserId])
+  @@map("journey_answers")
+}
+
+// ----------------------------------------------------------------------------
+// B6 — SUMMARY (R5 : résumé descriptif sans verdict moral)
+// ----------------------------------------------------------------------------
+
+model TierSummary {
+  id                    String        @id @default(uuid()) @db.Uuid
+  tierProgressId        String        @unique @map("tier_progress_id") @db.Uuid
+  journeyId             String        @map("journey_id") @db.Uuid
+  tierNumber            Int           @map("tier_number")
+  status                SummaryStatus @default(PENDING)
+  source                SummarySource @default(HEURISTIC_FALLBACK)
+  headline              String?       @db.VarChar(120)
+  summaryText           String?       @map("summary_text") @db.VarChar(1000)
+  sharedPoints          String[]      @default([]) @map("shared_points")
+  topicsToExplore       String[]      @default([]) @map("topics_to_explore")
+  suggestedIcebreakers  String[]      @default([]) @map("suggested_icebreakers")
+  convergencePercentage Int?          @map("convergence_percentage")
+  failureReason         String?       @map("failure_reason") @db.VarChar(255)
+  generatedAt           DateTime?     @map("generated_at") @db.Timestamptz(6)
+  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tierProgress JourneyTierProgress @relation(fields: [tierProgressId], references: [id], onDelete: Cascade)
+  journey      DuoJourney          @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+
+  @@unique([journeyId, tierNumber])
+  @@map("tier_summaries")
+}
+
+// ----------------------------------------------------------------------------
+// B7 — CHAT
+// ----------------------------------------------------------------------------
+
+model Conversation {
+  id             String    @id @default(uuid()) @db.Uuid
+  matchId        String    @unique @map("match_id") @db.Uuid
+  participantAId String    @map("participant_a_id") @db.Uuid
+  participantBId String    @map("participant_b_id") @db.Uuid
+  isReadOnly     Boolean   @default(false) @map("is_read_only")
+  lastMessageAt  DateTime? @map("last_message_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  match        Match     @relation(fields: [matchId], references: [id], onDelete: Restrict)
+  participantA User      @relation("ConversationParticipantA", fields: [participantAId], references: [id], onDelete: Restrict)
+  participantB User      @relation("ConversationParticipantB", fields: [participantBId], references: [id], onDelete: Restrict)
+  messages     Message[]
+
+  @@index([participantAId, lastMessageAt])
+  @@index([participantBId, lastMessageAt])
+  @@map("conversations")
+}
+
+model Message {
+  id             String    @id @default(uuid()) @db.Uuid
+  conversationId String    @map("conversation_id") @db.Uuid
+  senderId       String    @map("sender_id") @db.Uuid
+  body           String    @db.VarChar(2000)
+  readAt         DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Restrict)
+
+  @@index([conversationId, createdAt(sort: Desc), id(sort: Desc)])
+  @@map("messages")
+}
+
+// ----------------------------------------------------------------------------
+// B8 & B9 — SAFETY & MODERATION
+// ----------------------------------------------------------------------------
+
+model Report {
+  id               String            @id @default(uuid()) @db.Uuid
+  reporterId       String            @map("reporter_id") @db.Uuid
+  reportedUserId   String            @map("reported_user_id") @db.Uuid
+  contextType      ReportContextType @map("context_type")
+  contextId        String?           @map("context_id") @db.Uuid
+  reason           ReportReason
+  details          String?           @db.VarChar(1000)
+  status           ReportStatus      @default(OPEN)
+  moderationAction ModerationAction? @map("moderation_action")
+  moderatorNote    String?           @map("moderator_note") @db.VarChar(1000)
+  reviewedById     String?           @map("reviewed_by_id") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt       DateTime?         @map("resolved_at") @db.Timestamptz(6)
+
+  reporter       User            @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Restrict)
+  reportedUser   User            @relation("ReportReported", fields: [reportedUserId], references: [id], onDelete: Restrict)
+  reviewedBy     User?           @relation("ReportReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  moderationLogs ModerationLog[]
+
+  @@index([status, createdAt])
+  @@index([reportedUserId])
+  @@index([reporterId])
+  @@map("reports")
+}
+
+model ModerationLog {
+  id           String           @id @default(uuid()) @db.Uuid
+  reportId     String?          @map("report_id") @db.Uuid
+  actorId      String           @map("actor_id") @db.Uuid
+  targetUserId String           @map("target_user_id") @db.Uuid
+  action       ModerationAction
+  reasonCode   String           @map("reason_code") @db.VarChar(64)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  report     Report? @relation(fields: [reportId], references: [id], onDelete: SetNull)
+  actor      User    @relation("ModerationActor", fields: [actorId], references: [id], onDelete: Restrict)
+  targetUser User    @relation("ModerationSubject", fields: [targetUserId], references: [id], onDelete: Restrict)
+
+  @@index([targetUserId, createdAt])
+  @@index([reportId])
+  @@map("moderation_logs")
+}
