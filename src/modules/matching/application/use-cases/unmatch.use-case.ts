@@ -20,12 +20,15 @@ export class UnmatchUseCase {
   ) {}
 
   async execute(input: UnmatchInput): Promise<void> {
-    const match = await this.matchRepo.findById(input.matchId);
+    const userId = input.userId.trim().toLowerCase();
+    const matchId = input.matchId.trim().toLowerCase();
+
+    const match = await this.matchRepo.findById(matchId);
     if (!match) {
       throw new MatchNotFoundError();
     }
 
-    if (match.userLowId !== input.userId && match.userHighId !== input.userId) {
+    if (match.userLowId !== userId && match.userHighId !== userId) {
       throw new MatchParticipantForbiddenError();
     }
 
@@ -38,9 +41,14 @@ export class UnmatchUseCase {
     }
 
     const now = this.clock.now();
-    const result = await this.unitOfWork.runInTransaction((ctx) =>
-      ctx.matches.unmatchAndCloseRelations(input.matchId, input.userId, now),
-    );
+    const result = await this.unitOfWork.runInTransaction(async (ctx) => {
+      await ctx.lockUserPair(match.userLowId, match.userHighId);
+      return ctx.matches.unmatchAndCloseRelations(matchId, userId, now);
+    });
+
+    if (!result.transitioned) {
+      return;
+    }
 
     await this.eventBus.publish(
       new MatchUnmatchedEvent(
@@ -48,7 +56,7 @@ export class UnmatchUseCase {
           matchId: result.match.id,
           userLowId: result.match.userLowId,
           userHighId: result.match.userHighId,
-          closedById: input.userId,
+          closedById: userId,
           closedAt: now,
         },
         undefined,

@@ -37,24 +37,27 @@ export class SubmitDecisionUseCase {
   ) {}
 
   async execute(input: SubmitDecisionInput): Promise<SubmitDecisionOutput> {
-    if (input.userId === input.targetUserId) {
+    const userId = input.userId.trim().toLowerCase();
+    const targetUserId = input.targetUserId.trim().toLowerCase();
+
+    if (userId === targetUserId) {
       throw new SelfDecisionNotAllowedError();
     }
 
-    const caller = await this.profileReader.findProfileByUserId(input.userId);
+    const caller = await this.profileReader.findProfileByUserId(userId);
     if (!caller || caller.accountStatus !== 'ACTIVE' || !caller.isDiscoverable) {
       throw new DiscoverableProfileRequiredError();
     }
 
-    const isBlocked = await this.userBlockRepo.isBlockedEitherWay(input.userId, input.targetUserId);
+    const isBlocked = await this.userBlockRepo.isBlockedEitherWay(userId, targetUserId);
     if (isBlocked) {
       throw new UserBlockedInteractionError();
     }
 
-    const pair = CanonicalUserPair.create(input.userId, input.targetUserId);
+    const pair = CanonicalUserPair.create(userId, targetUserId);
     const [existingMatch, existingDecision] = await Promise.all([
       this.matchRepo.findByPair(pair.userLowId, pair.userHighId),
-      this.matchDecisionRepo.findDecision(input.userId, input.targetUserId),
+      this.matchDecisionRepo.findDecision(userId, targetUserId),
     ]);
 
     if (existingMatch && existingMatch.status === 'ACTIVE') {
@@ -67,22 +70,22 @@ export class SubmitDecisionUseCase {
     const utcDateString = this.clock.todayUtcDateString();
     const dayBounds = DailyQuotaPolicy.toUtcDayBounds(utcDateString);
     const decisionsTodayCount = await this.matchDecisionRepo.countDecisionsInRange(
-      input.userId,
+      userId,
       dayBounds.dayStart,
       dayBounds.dayEnd,
     );
     this.dailyQuotaPolicy.assertCanSubmitDecision(decisionsTodayCount);
 
     const isSuggestedToday = await this.dailySuggestionRepo.hasSuggestionForDate(
-      input.userId,
-      input.targetUserId,
+      userId,
+      targetUserId,
       dayBounds.suggestionDate,
     );
     if (!isSuggestedToday) {
       throw new TargetNotInDailySuggestionsError();
     }
 
-    const target = await this.profileReader.findProfileByUserId(input.targetUserId);
+    const target = await this.profileReader.findProfileByUserId(targetUserId);
     if (!target || target.accountStatus !== 'ACTIVE' || !target.isDiscoverable) {
       throw new TargetProfileUnavailableError();
     }
@@ -95,23 +98,37 @@ export class SubmitDecisionUseCase {
     const candidateConversationId = this.idGenerator.nextUuid();
 
     const txResult = await this.unitOfWork.runInTransaction(async (ctx) => {
+      await ctx.lockUserPair(pair.userLowId, pair.userHighId);
+
+      const doubleCheckBlocked = await ctx.blocks.isBlockedEitherWay(userId, targetUserId);
+      if (doubleCheckBlocked) {
+        throw new UserBlockedInteractionError();
+      }
+
       const doubleCheckMatch = await ctx.matches.findByPair(pair.userLowId, pair.userHighId);
       if (doubleCheckMatch && doubleCheckMatch.status === 'ACTIVE') {
         throw new AlreadyMatchedError();
       }
+      if (doubleCheckMatch && doubleCheckMatch.status === 'BLOCKED') {
+        throw new UserBlockedInteractionError();
+      }
 
-      const doubleCheckDecision = await ctx.decisions.findDecision(
-        input.userId,
-        input.targetUserId,
-      );
+      const doubleCheckDecision = await ctx.decisions.findDecision(userId, targetUserId);
       if (doubleCheckDecision) {
         throw new AlreadyDecidedError();
       }
 
+      const txDecisionsTodayCount = await ctx.decisions.countDecisionsInRange(
+        userId,
+        dayBounds.dayStart,
+        dayBounds.dayEnd,
+      );
+      this.dailyQuotaPolicy.assertCanSubmitDecision(txDecisionsTodayCount);
+
       await ctx.decisions.createDecision({
         id: decisionId,
-        fromUserId: input.userId,
-        toUserId: input.targetUserId,
+        fromUserId: userId,
+        toUserId: targetUserId,
         decision: input.decision,
         mode: input.mode,
         decidedAt: now,
@@ -125,7 +142,7 @@ export class SubmitDecisionUseCase {
         };
       }
 
-      const reciprocal = await ctx.decisions.findDecision(input.targetUserId, input.userId);
+      const reciprocal = await ctx.decisions.findDecision(targetUserId, userId);
       if (!reciprocal || reciprocal.decision !== 'INTERESTED' || reciprocal.mode !== input.mode) {
         return {
           isMutualMatch: false as const,

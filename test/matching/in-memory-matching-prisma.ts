@@ -112,6 +112,8 @@ export class InMemoryMatchingPrismaMock {
   readonly duoJourneys = new Map<string, MockDuoJourneyRecord>();
   readonly conversations = new Map<string, MockConversationRecord>();
   readonly userBlocks: MockUserBlockRecord[] = [];
+  readonly queryRawCalls: Array<{ sql: string; values: unknown[] }> = [];
+  private readonly rowLocks = new Map<string, Promise<void>>();
 
   reset(): void {
     this.users.clear();
@@ -122,6 +124,8 @@ export class InMemoryMatchingPrismaMock {
     this.duoJourneys.clear();
     this.conversations.clear();
     this.userBlocks.length = 0;
+    this.queryRawCalls.length = 0;
+    this.rowLocks.clear();
   }
 
   seedUserAndProfile(
@@ -171,8 +175,45 @@ export class InMemoryMatchingPrismaMock {
 
   async onModuleDestroy(): Promise<void> {}
 
+  async $queryRaw(_strings: TemplateStringsArray, ..._values: unknown[]): Promise<unknown[]> {
+    return [];
+  }
+
+  private async acquireRowLock(key: string): Promise<() => void> {
+    const previous = this.rowLocks.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chained = previous.then(() => current);
+    this.rowLocks.set(key, chained);
+    await previous;
+    return release;
+  }
+
   async $transaction<T>(work: (tx: this) => Promise<T>): Promise<T> {
-    return work(this);
+    const heldReleases: Array<() => void> = [];
+    const txProxy = Object.create(this) as this;
+    txProxy.$queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      this.queryRawCalls.push({ sql: strings.join('?'), values });
+      const keys = values
+        .filter((v): v is string => typeof v === 'string')
+        .map((v) => v.trim().toLowerCase())
+        .sort();
+      for (const key of Array.from(new Set(keys))) {
+        const release = await this.acquireRowLock(key);
+        heldReleases.push(release);
+      }
+      return [];
+    };
+
+    try {
+      return await work(txProxy);
+    } finally {
+      for (let i = heldReleases.length - 1; i >= 0; i -= 1) {
+        heldReleases[i]();
+      }
+    }
   }
 
   readonly user = {
@@ -424,12 +465,13 @@ export class InMemoryMatchingPrismaMock {
       return { ...updated };
     },
     updateMany: async (args: {
-      where: { id: { in: string[] }; status?: MatchStatus };
+      where: { id: string | { in: string[] }; status?: MatchStatus };
       data: Partial<MockMatchRecord>;
     }) => {
       let count = 0;
+      const targetIds = typeof args.where.id === 'string' ? [args.where.id] : args.where.id.in;
       for (const [id, m] of this.matches.entries()) {
-        if (!args.where.id.in.includes(id)) continue;
+        if (!targetIds.includes(id)) continue;
         if (args.where.status && m.status !== args.where.status) continue;
         this.matches.set(id, { ...m, ...args.data });
         count += 1;
@@ -470,12 +512,14 @@ export class InMemoryMatchingPrismaMock {
       return { ...updated };
     },
     updateMany: async (args: {
-      where: { id: { in: string[] } };
+      where: { id: string | { in: string[] }; status?: { in: JourneyStatus[] } };
       data: Partial<MockDuoJourneyRecord>;
     }) => {
       let count = 0;
+      const targetIds = typeof args.where.id === 'string' ? [args.where.id] : args.where.id.in;
       for (const [id, j] of this.duoJourneys.entries()) {
-        if (!args.where.id.in.includes(id)) continue;
+        if (!targetIds.includes(id)) continue;
+        if (args.where.status && !args.where.status.in.includes(j.status)) continue;
         this.duoJourneys.set(id, { ...j, ...args.data, updatedAt: new Date() });
         count += 1;
       }
@@ -534,12 +578,14 @@ export class InMemoryMatchingPrismaMock {
       return { ...updated };
     },
     updateMany: async (args: {
-      where: { id: { in: string[] } };
+      where: { id: string | { in: string[] }; isReadOnly?: boolean };
       data: Partial<MockConversationRecord>;
     }) => {
       let count = 0;
+      const targetIds = typeof args.where.id === 'string' ? [args.where.id] : args.where.id.in;
       for (const [id, c] of this.conversations.entries()) {
-        if (!args.where.id.in.includes(id)) continue;
+        if (!targetIds.includes(id)) continue;
+        if (args.where.isReadOnly !== undefined && c.isReadOnly !== args.where.isReadOnly) continue;
         this.conversations.set(id, { ...c, ...args.data });
         count += 1;
       }

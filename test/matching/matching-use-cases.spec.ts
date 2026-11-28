@@ -511,4 +511,222 @@ describe('Matching Use-Cases (Unit)', () => {
       unblockUserUseCase.execute({ blockerUserId: SARAH_ID, blockedUserId: DAVID_ID }),
     ).rejects.toThrow(BlockNotFoundError);
   });
+
+  it('normalizes uppercase UUIDs in SubmitDecisionUseCase, BlockUserUseCase, UnblockUserUseCase, UnmatchUseCase, and PrismaUserBlockRepository', async () => {
+    prismaMock.seedUserAndProfile(
+      { id: SARAH_ID },
+      {
+        gender: 'WOMAN',
+        seekingGenders: ['MAN'],
+        relationshipMode: 'DATING',
+        displayName: 'Sarah',
+      },
+    );
+    prismaMock.seedUserAndProfile(
+      { id: DAVID_ID },
+      {
+        gender: 'MAN',
+        seekingGenders: ['WOMAN'],
+        relationshipMode: 'DATING',
+        displayName: 'David',
+      },
+    );
+
+    await getDailySuggestionsUseCase.execute({ userId: SARAH_ID });
+    await getDailySuggestionsUseCase.execute({ userId: DAVID_ID });
+
+    // Self-block with uppercase UUID still rejected
+    await expect(
+      blockUserUseCase.execute({
+        blockerUserId: SARAH_ID.toUpperCase(),
+        blockedUserId: SARAH_ID,
+      }),
+    ).rejects.toThrow(SelfBlockNotAllowedError);
+
+    // Self-decision with uppercase UUID still rejected
+    await expect(
+      submitDecisionUseCase.execute({
+        userId: SARAH_ID.toUpperCase(),
+        targetUserId: SARAH_ID,
+        decision: 'INTERESTED',
+        mode: 'DATING',
+      }),
+    ).rejects.toThrow(SelfDecisionNotAllowedError);
+
+    // Decisions submitted with uppercase target IDs still match canonically
+    await submitDecisionUseCase.execute({
+      userId: SARAH_ID.toUpperCase(),
+      targetUserId: DAVID_ID.toUpperCase(),
+      decision: 'INTERESTED',
+      mode: 'DATING',
+    });
+    const mutual = await submitDecisionUseCase.execute({
+      userId: DAVID_ID.toUpperCase(),
+      targetUserId: SARAH_ID.toUpperCase(),
+      decision: 'INTERESTED',
+      mode: 'DATING',
+    });
+    expect(mutual.isMutualMatch).toBe(true);
+    const storedMatch = prismaMock.matches.get(mutual.matchId!)!;
+    expect(storedMatch.userLowId).toBe(SARAH_ID);
+    expect(storedMatch.userHighId).toBe(DAVID_ID);
+
+    // Block with uppercase UUIDs closes match and normalizes block record
+    const blockRes = await blockUserUseCase.execute({
+      blockerUserId: DAVID_ID.toUpperCase(),
+      blockedUserId: SARAH_ID.toUpperCase(),
+    });
+    expect(blockRes.blockedUserId).toBe(SARAH_ID);
+    expect(prismaMock.matches.get(mutual.matchId!)?.status).toBe('BLOCKED');
+
+    expect(
+      await userBlockRepo.isBlockedEitherWay(SARAH_ID.toUpperCase(), DAVID_ID.toUpperCase()),
+    ).toBe(true);
+
+    // Unblock with uppercase UUIDs succeeds
+    await unblockUserUseCase.execute({
+      blockerUserId: DAVID_ID.toUpperCase(),
+      blockedUserId: SARAH_ID.toUpperCase(),
+    });
+    expect(prismaMock.userBlocks).toHaveLength(0);
+  });
+
+  it('serializes concurrent mutual INTERESTED decisions via lockUserPair and enforces transactional quota', async () => {
+    prismaMock.seedUserAndProfile(
+      { id: SARAH_ID },
+      { gender: 'WOMAN', seekingGenders: ['MAN'], relationshipMode: 'DATING' },
+    );
+    prismaMock.seedUserAndProfile(
+      { id: DAVID_ID },
+      { gender: 'MAN', seekingGenders: ['WOMAN'], relationshipMode: 'DATING' },
+    );
+    prismaMock.seedUserAndProfile(
+      { id: ALEX_ID },
+      { gender: 'MAN', seekingGenders: ['WOMAN'], relationshipMode: 'DATING' },
+    );
+
+    await getDailySuggestionsUseCase.execute({ userId: SARAH_ID });
+    await getDailySuggestionsUseCase.execute({ userId: DAVID_ID });
+
+    // Concurrent mutual INTERESTED: Promise.all must create exactly 1 Match & 1 MatchCreatedEvent
+    const [resSarah, resDavid] = await Promise.all([
+      submitDecisionUseCase.execute({
+        userId: SARAH_ID,
+        targetUserId: DAVID_ID,
+        decision: 'INTERESTED',
+        mode: 'DATING',
+      }),
+      submitDecisionUseCase.execute({
+        userId: DAVID_ID,
+        targetUserId: SARAH_ID,
+        decision: 'INTERESTED',
+        mode: 'DATING',
+      }),
+    ]);
+
+    const mutualResults = [resSarah, resDavid].filter((r) => r.isMutualMatch);
+    expect(mutualResults).toHaveLength(1);
+    expect(prismaMock.matches.size).toBe(1);
+    expect(prismaMock.conversations.size).toBe(1);
+    expect(publishedEvents.filter((e) => e instanceof MatchCreatedEvent)).toHaveLength(1);
+    expect(prismaMock.queryRawCalls.length).toBeGreaterThanOrEqual(2);
+    expect(prismaMock.queryRawCalls[0].sql).toContain('FOR UPDATE');
+
+    // Concurrent quota test: Sarah already made 1 decision above; add 3 more so she is at 4/5
+    for (let i = 0; i < 3; i += 1) {
+      prismaMock.matchDecisions.push({
+        id: `q-${i}`,
+        fromUserId: SARAH_ID,
+        toUserId: `99999999-9999-4999-8999-00000000000${i}`,
+        decision: 'PASS',
+        mode: 'DATING',
+        decidedAt: clock.now(),
+      });
+    }
+
+    const fourthCandidateId = '44444444-4444-4444-8444-444444444444';
+    prismaMock.seedUserAndProfile(
+      { id: fourthCandidateId },
+      { gender: 'MAN', seekingGenders: ['WOMAN'], relationshipMode: 'DATING' },
+    );
+    await getDailySuggestionsUseCase.execute({ userId: SARAH_ID });
+
+    const quotaRace = await Promise.allSettled([
+      submitDecisionUseCase.execute({
+        userId: SARAH_ID,
+        targetUserId: ALEX_ID,
+        decision: 'PASS',
+        mode: 'DATING',
+      }),
+      submitDecisionUseCase.execute({
+        userId: SARAH_ID,
+        targetUserId: fourthCandidateId,
+        decision: 'PASS',
+        mode: 'DATING',
+      }),
+    ]);
+
+    const fulfilled = quotaRace.filter((r) => r.status === 'fulfilled');
+    const rejected = quotaRace.filter((r) => r.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(
+      DailySuggestionLimitReachedError,
+    );
+  });
+
+  it('prevents unmatch from overwriting a concurrent BLOCKED or UNMATCHED transition inside transaction', async () => {
+    prismaMock.seedUserAndProfile({ id: SARAH_ID }, {});
+    prismaMock.seedUserAndProfile({ id: DAVID_ID }, {});
+
+    prismaMock.matches.set('m-race', {
+      id: 'm-race',
+      userLowId: SARAH_ID,
+      userHighId: DAVID_ID,
+      effectiveMode: 'DATING',
+      status: 'ACTIVE',
+      matchedAt: clock.now(),
+      closedAt: null,
+      closedById: null,
+    });
+
+    // Simulate concurrent block winning the lock inside runInTransaction before unmatch runs
+    const racingUow = {
+      runInTransaction: async <T>(
+        work: (
+          ctx: Parameters<typeof unitOfWork.runInTransaction>[0] extends (c: infer C) => unknown
+            ? C
+            : never,
+        ) => Promise<T>,
+      ): Promise<T> => {
+        prismaMock.matches.get('m-race')!.status = 'BLOCKED';
+        return unitOfWork.runInTransaction(work);
+      },
+    };
+    const racingUnmatch = new UnmatchUseCase(matchRepo, racingUow, eventBus, clock);
+
+    await expect(racingUnmatch.execute({ userId: SARAH_ID, matchId: 'm-race' })).rejects.toThrow(
+      MatchBlockedError,
+    );
+    expect(prismaMock.matches.get('m-race')?.status).toBe('BLOCKED');
+    expect(publishedEvents).toHaveLength(0);
+
+    // Simulate concurrent unmatch already transitioned to UNMATCHED before acquiring lock
+    prismaMock.matches.get('m-race')!.status = 'ACTIVE';
+    const idempotentRaceUow = {
+      runInTransaction: async <T>(
+        work: (
+          ctx: Parameters<typeof unitOfWork.runInTransaction>[0] extends (c: infer C) => unknown
+            ? C
+            : never,
+        ) => Promise<T>,
+      ): Promise<T> => {
+        prismaMock.matches.get('m-race')!.status = 'UNMATCHED';
+        return unitOfWork.runInTransaction(work);
+      },
+    };
+    const idempotentRaceUnmatch = new UnmatchUseCase(matchRepo, idempotentRaceUow, eventBus, clock);
+    await idempotentRaceUnmatch.execute({ userId: SARAH_ID, matchId: 'm-race' });
+    expect(publishedEvents).toHaveLength(0);
+  });
 });

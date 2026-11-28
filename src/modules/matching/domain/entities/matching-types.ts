@@ -103,6 +103,7 @@ export interface ClosedBlockRelationsResult {
 }
 
 export interface ClosedUnmatchRelationsResult {
+  transitioned: boolean;
   match: MatchRecord;
   closedJourney: {
     journeyId: string;

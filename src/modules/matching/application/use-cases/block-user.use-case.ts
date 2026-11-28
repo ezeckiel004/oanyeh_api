@@ -10,6 +10,7 @@ import {
 import { IMatchingProfileReader } from '../../domain/ports/matching-profile-reader.port';
 import { IMatchingUnitOfWork } from '../../domain/ports/matching-unit-of-work.port';
 import { IUserBlockRepository } from '../../domain/ports/user-block.repository.port';
+import { CanonicalUserPair } from '../../domain/value-objects/canonical-user-pair.vo';
 import { BlockItemOutput, BlockUserInput } from '../dtos/matching.dtos';
 
 export class BlockUserUseCase {
@@ -23,14 +24,19 @@ export class BlockUserUseCase {
   ) {}
 
   async execute(input: BlockUserInput): Promise<BlockItemOutput> {
-    if (input.blockerUserId === input.blockedUserId) {
+    const blockerUserId = input.blockerUserId.trim().toLowerCase();
+    const blockedUserId = input.blockedUserId.trim().toLowerCase();
+
+    if (blockerUserId === blockedUserId) {
       throw new SelfBlockNotAllowedError();
     }
 
+    const pair = CanonicalUserPair.create(blockerUserId, blockedUserId);
+
     const [targetExists, targetProfile, existingBlock] = await Promise.all([
-      this.profileReader.userExists(input.blockedUserId),
-      this.profileReader.findProfileByUserId(input.blockedUserId),
-      this.userBlockRepo.findBlock(input.blockerUserId, input.blockedUserId),
+      this.profileReader.userExists(blockedUserId),
+      this.profileReader.findProfileByUserId(blockedUserId),
+      this.userBlockRepo.findBlock(blockerUserId, blockedUserId),
     ]);
 
     if (!targetExists) {
@@ -44,20 +50,27 @@ export class BlockUserUseCase {
     const now = this.clock.now();
     const blockId = this.idGenerator.nextUuid();
 
-    const { block, closedRelations } = await this.unitOfWork.runInTransaction((ctx) =>
-      ctx.blocks.createBlockAndCloseRelations({
+    const { block, closedRelations } = await this.unitOfWork.runInTransaction(async (ctx) => {
+      await ctx.lockUserPair(pair.userLowId, pair.userHighId);
+
+      const doubleCheckBlock = await ctx.blocks.findBlock(blockerUserId, blockedUserId);
+      if (doubleCheckBlock) {
+        throw new UserAlreadyBlockedError();
+      }
+
+      return ctx.blocks.createBlockAndCloseRelations({
         id: blockId,
-        blockerUserId: input.blockerUserId,
-        blockedUserId: input.blockedUserId,
+        blockerUserId,
+        blockedUserId,
         createdAt: now,
-      }),
-    );
+      });
+    });
 
     await this.eventBus.publish(
       new AccountBlockedEvent(
         {
-          blockerUserId: input.blockerUserId,
-          blockedUserId: input.blockedUserId,
+          blockerUserId,
+          blockedUserId,
           affectedMatchIds: closedRelations.affectedMatchIds,
           affectedJourneyIds: closedRelations.affectedJourneyIds,
           affectedConversationIds: closedRelations.affectedConversationIds,

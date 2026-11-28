@@ -23,6 +23,20 @@ describe('CanonicalUserPair', () => {
     expect(() => CanonicalUserPair.create(userA, '')).toThrow(ValidationDomainError);
   });
 
+  it('normalizes uppercase and mixed-case UUIDs to lowercase before ordering and comparison', () => {
+    const upperA = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA';
+    const lowerB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const mixedA = '  Aaaaaaaa-AAAA-4aaa-8AAA-aaaaaaaaaaaa ';
+
+    const pair = CanonicalUserPair.create(upperA, lowerB);
+    expect(pair.userLowId).toBe(upperA.toLowerCase());
+    expect(pair.userHighId).toBe(lowerB);
+    expect(pair.contains(upperA)).toBe(true);
+    expect(pair.partnerOf(upperA)).toBe(lowerB);
+    expect(pair.partnerOf(lowerB.toUpperCase())).toBe(upperA.toLowerCase());
+    expect(() => CanonicalUserPair.create(upperA, mixedA)).toThrow(ValidationDomainError);
+  });
+
   it('resolves partnerOf and contains accurately', () => {
     const pair = CanonicalUserPair.create(userB, userA);
 

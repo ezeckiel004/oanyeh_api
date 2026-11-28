@@ -5,6 +5,7 @@ import {
   CreateUserBlockData,
   IUserBlockRepository,
 } from '../../domain/ports/user-block.repository.port';
+import { CanonicalUserPair } from '../../domain/value-objects/canonical-user-pair.vo';
 
 type PrismaClientLike = PrismaService | Prisma.TransactionClient;
 
@@ -12,11 +13,13 @@ export class PrismaUserBlockRepository implements IUserBlockRepository {
   constructor(private readonly prisma: PrismaClientLike) {}
 
   async isBlockedEitherWay(userAId: string, userBId: string): Promise<boolean> {
+    const normalizedA = userAId.trim().toLowerCase();
+    const normalizedB = userBId.trim().toLowerCase();
     const found = await this.prisma.userBlock.findFirst({
       where: {
         OR: [
-          { blockerUserId: userAId, blockedUserId: userBId },
-          { blockerUserId: userBId, blockedUserId: userAId },
+          { blockerUserId: normalizedA, blockedUserId: normalizedB },
+          { blockerUserId: normalizedB, blockedUserId: normalizedA },
         ],
       },
       select: { id: true },
@@ -25,9 +28,10 @@ export class PrismaUserBlockRepository implements IUserBlockRepository {
   }
 
   async findBidirectionalBlockedUserIds(userId: string): Promise<string[]> {
+    const normalizedUserId = userId.trim().toLowerCase();
     const rows = await this.prisma.userBlock.findMany({
       where: {
-        OR: [{ blockerUserId: userId }, { blockedUserId: userId }],
+        OR: [{ blockerUserId: normalizedUserId }, { blockedUserId: normalizedUserId }],
       },
       select: {
         blockerUserId: true,
@@ -37,7 +41,7 @@ export class PrismaUserBlockRepository implements IUserBlockRepository {
 
     const result = new Set<string>();
     for (const row of rows) {
-      if (row.blockerUserId === userId) {
+      if (row.blockerUserId === normalizedUserId) {
         result.add(row.blockedUserId);
       } else {
         result.add(row.blockerUserId);
@@ -47,8 +51,9 @@ export class PrismaUserBlockRepository implements IUserBlockRepository {
   }
 
   async findBlockedUsersByBlocker(blockerUserId: string): Promise<UserBlockRecord[]> {
+    const normalizedBlockerId = blockerUserId.trim().toLowerCase();
     const rows = await this.prisma.userBlock.findMany({
-      where: { blockerUserId },
+      where: { blockerUserId: normalizedBlockerId },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
         blocked: {
@@ -73,11 +78,13 @@ export class PrismaUserBlockRepository implements IUserBlockRepository {
   }
 
   async findBlock(blockerUserId: string, blockedUserId: string): Promise<UserBlockRecord | null> {
+    const normalizedBlockerId = blockerUserId.trim().toLowerCase();
+    const normalizedBlockedId = blockedUserId.trim().toLowerCase();
     const row = await this.prisma.userBlock.findUnique({
       where: {
         blockerUserId_blockedUserId: {
-          blockerUserId,
-          blockedUserId,
+          blockerUserId: normalizedBlockerId,
+          blockedUserId: normalizedBlockedId,
         },
       },
     });
@@ -98,24 +105,23 @@ export class PrismaUserBlockRepository implements IUserBlockRepository {
     block: UserBlockRecord;
     closedRelations: ClosedBlockRelationsResult;
   }> {
+    const blockerUserId = data.blockerUserId.trim().toLowerCase();
+    const blockedUserId = data.blockedUserId.trim().toLowerCase();
+    const pair = CanonicalUserPair.create(blockerUserId, blockedUserId);
+
     const created = await this.prisma.userBlock.create({
       data: {
         id: data.id,
-        blockerUserId: data.blockerUserId,
-        blockedUserId: data.blockedUserId,
+        blockerUserId,
+        blockedUserId,
         createdAt: data.createdAt,
       },
     });
 
-    const [userLowId, userHighId] =
-      data.blockerUserId < data.blockedUserId
-        ? [data.blockerUserId, data.blockedUserId]
-        : [data.blockedUserId, data.blockerUserId];
-
     const activeMatches = await this.prisma.match.findMany({
       where: {
-        userLowId,
-        userHighId,
+        userLowId: pair.userLowId,
+        userHighId: pair.userHighId,
         status: 'ACTIVE',
       },
       select: { id: true },
@@ -130,7 +136,7 @@ export class PrismaUserBlockRepository implements IUserBlockRepository {
         data: {
           status: 'BLOCKED',
           closedAt: data.createdAt,
-          closedById: data.blockerUserId,
+          closedById: blockerUserId,
         },
       });
     }
@@ -138,8 +144,8 @@ export class PrismaUserBlockRepository implements IUserBlockRepository {
     const openJourneys = await this.prisma.duoJourney.findMany({
       where: {
         OR: [
-          { participantAId: data.blockerUserId, participantBId: data.blockedUserId },
-          { participantAId: data.blockedUserId, participantBId: data.blockerUserId },
+          { participantAId: blockerUserId, participantBId: blockedUserId },
+          { participantAId: blockedUserId, participantBId: blockerUserId },
         ],
         status: { in: ['ACTIVE', 'COMPLETED'] },
       },
@@ -156,8 +162,8 @@ export class PrismaUserBlockRepository implements IUserBlockRepository {
     const openConversations = await this.prisma.conversation.findMany({
       where: {
         OR: [
-          { participantAId: data.blockerUserId, participantBId: data.blockedUserId },
-          { participantAId: data.blockedUserId, participantBId: data.blockerUserId },
+          { participantAId: blockerUserId, participantBId: blockedUserId },
+          { participantAId: blockedUserId, participantBId: blockerUserId },
         ],
         isReadOnly: false,
       },
@@ -189,8 +195,8 @@ export class PrismaUserBlockRepository implements IUserBlockRepository {
   async deleteBlock(blockerUserId: string, blockedUserId: string): Promise<boolean> {
     const result = await this.prisma.userBlock.deleteMany({
       where: {
-        blockerUserId,
-        blockedUserId,
+        blockerUserId: blockerUserId.trim().toLowerCase(),
+        blockedUserId: blockedUserId.trim().toLowerCase(),
       },
     });
     return result.count > 0;

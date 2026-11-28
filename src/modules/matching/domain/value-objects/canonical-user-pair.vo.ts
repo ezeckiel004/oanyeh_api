@@ -13,8 +13,8 @@ export class CanonicalUserPair {
   ) {}
 
   static create(userAId: string, userBId: string): CanonicalUserPair {
-    const normalizedA = userAId.trim();
-    const normalizedB = userBId.trim();
+    const normalizedA = userAId.trim().toLowerCase();
+    const normalizedB = userBId.trim().toLowerCase();
 
     if (!normalizedA || !normalizedB) {
       throw new ValidationDomainError('Les identifiants utilisateurs de la paire sont requis.');
@@ -31,14 +31,16 @@ export class CanonicalUserPair {
   }
 
   contains(userId: string): boolean {
-    return this.userLowId === userId || this.userHighId === userId;
+    const normalized = userId.trim().toLowerCase();
+    return this.userLowId === normalized || this.userHighId === normalized;
   }
 
   partnerOf(userId: string): string {
-    if (userId === this.userLowId) {
+    const normalized = userId.trim().toLowerCase();
+    if (normalized === this.userLowId) {
       return this.userHighId;
     }
-    if (userId === this.userHighId) {
+    if (normalized === this.userHighId) {
       return this.userLowId;
     }
     throw new ForbiddenDomainError('FORBIDDEN', "Vous n'appartenez pas à cette paire.");

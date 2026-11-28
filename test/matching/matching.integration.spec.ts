@@ -545,4 +545,64 @@ describe('Matching & Blocks Module HTTP Integration (/api/v1/matching/*, /api/v1
       .expect(400);
     expect(invalidParam.body.errorCode).toBe('VALIDATION_ERROR');
   });
+
+  it('handles concurrent mutual INTERESTED HTTP requests atomically and normalizes uppercase UUIDs', async () => {
+    prismaMock.seedUserAndProfile(
+      { id: SARAH_ID },
+      {
+        displayName: 'Sarah',
+        gender: Gender.WOMAN,
+        seekingGenders: [Gender.MAN],
+        relationshipMode: RelationshipMode.DATING,
+      },
+    );
+    prismaMock.seedUserAndProfile(
+      { id: DAVID_ID },
+      {
+        displayName: 'David',
+        gender: Gender.MAN,
+        seekingGenders: [Gender.WOMAN],
+        relationshipMode: RelationshipMode.DATING,
+      },
+    );
+
+    await request(app.getHttpServer())
+      .get('/api/v1/matching/suggestions')
+      .set('Authorization', authHeader(SARAH_ID))
+      .expect(200);
+    await request(app.getHttpServer())
+      .get('/api/v1/matching/suggestions')
+      .set('Authorization', authHeader(DAVID_ID))
+      .expect(200);
+
+    const [sarahHttp, davidHttp] = await Promise.all([
+      request(app.getHttpServer())
+        .post('/api/v1/matching/decisions')
+        .set('Authorization', authHeader(SARAH_ID))
+        .send({ targetUserId: DAVID_ID.toUpperCase(), decision: 'INTERESTED', mode: 'DATING' })
+        .expect(201),
+      request(app.getHttpServer())
+        .post('/api/v1/matching/decisions')
+        .set('Authorization', authHeader(DAVID_ID))
+        .send({ targetUserId: SARAH_ID.toUpperCase(), decision: 'INTERESTED', mode: 'DATING' })
+        .expect(201),
+    ]);
+
+    const mutualResponses = [sarahHttp.body, davidHttp.body].filter(
+      (b: { isMutualMatch: boolean }) => b.isMutualMatch,
+    );
+    expect(mutualResponses).toHaveLength(1);
+    expect(prismaMock.matches.size).toBe(1);
+    expect(prismaMock.conversations.size).toBe(1);
+    expect(matchCreatedEvents).toHaveLength(1);
+
+    // Block with uppercase UUID normalizes and closes the match
+    const blockRes = await request(app.getHttpServer())
+      .post('/api/v1/blocks')
+      .set('Authorization', authHeader(SARAH_ID))
+      .send({ blockedUserId: DAVID_ID.toUpperCase() })
+      .expect(201);
+    expect(blockRes.body.blockedUserId).toBe(DAVID_ID);
+    expect(prismaMock.matches.get(mutualResponses[0].matchId as string)?.status).toBe('BLOCKED');
+  });
 });

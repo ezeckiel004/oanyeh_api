@@ -6,6 +6,7 @@ import {
   MatchRecord,
   MatchWithDetails,
 } from '../../domain/entities/matching-types';
+import { MatchBlockedError, MatchNotFoundError } from '../../domain/errors/matching.errors';
 import {
   CreateMatchWithConversationData,
   IMatchRepository,
@@ -176,14 +177,37 @@ export class PrismaMatchRepository implements IMatchRepository {
     closedById: string,
     now: Date,
   ): Promise<ClosedUnmatchRelationsResult> {
-    const updatedMatch = await this.prisma.match.update({
-      where: { id: matchId },
+    const updated = await this.prisma.match.updateMany({
+      where: {
+        id: matchId,
+        status: 'ACTIVE',
+      },
       data: {
         status: 'UNMATCHED',
         closedAt: now,
         closedById,
       },
     });
+
+    const currentMatch = await this.prisma.match.findUnique({
+      where: { id: matchId },
+    });
+
+    if (!currentMatch) {
+      throw new MatchNotFoundError();
+    }
+
+    if (updated.count === 0) {
+      if (currentMatch.status === 'BLOCKED') {
+        throw new MatchBlockedError();
+      }
+      return {
+        transitioned: false,
+        match: this.toMatchRecord(currentMatch),
+        closedJourney: null,
+        closedConversationId: null,
+      };
+    }
 
     const openJourney = await this.prisma.duoJourney.findUnique({
       where: { matchId },
@@ -197,15 +221,20 @@ export class PrismaMatchRepository implements IMatchRepository {
 
     let closedJourney: ClosedUnmatchRelationsResult['closedJourney'] = null;
     if (openJourney && (openJourney.status === 'ACTIVE' || openJourney.status === 'COMPLETED')) {
-      await this.prisma.duoJourney.update({
-        where: { id: openJourney.id },
+      const journeyUpdated = await this.prisma.duoJourney.updateMany({
+        where: {
+          id: openJourney.id,
+          status: { in: ['ACTIVE', 'COMPLETED'] },
+        },
         data: { status: 'UNMATCHED' },
       });
-      closedJourney = {
-        journeyId: openJourney.id,
-        participantAId: openJourney.participantAId,
-        participantBId: openJourney.participantBId,
-      };
+      if (journeyUpdated.count > 0) {
+        closedJourney = {
+          journeyId: openJourney.id,
+          participantAId: openJourney.participantAId,
+          participantBId: openJourney.participantBId,
+        };
+      }
     }
 
     const openConversation = await this.prisma.conversation.findUnique({
@@ -215,15 +244,21 @@ export class PrismaMatchRepository implements IMatchRepository {
 
     let closedConversationId: string | null = null;
     if (openConversation && !openConversation.isReadOnly) {
-      await this.prisma.conversation.update({
-        where: { id: openConversation.id },
+      const convUpdated = await this.prisma.conversation.updateMany({
+        where: {
+          id: openConversation.id,
+          isReadOnly: false,
+        },
         data: { isReadOnly: true },
       });
-      closedConversationId = openConversation.id;
+      if (convUpdated.count > 0) {
+        closedConversationId = openConversation.id;
+      }
     }
 
     return {
-      match: this.toMatchRecord(updatedMatch),
+      transitioned: true,
+      match: this.toMatchRecord(currentMatch),
       closedJourney,
       closedConversationId,
     };

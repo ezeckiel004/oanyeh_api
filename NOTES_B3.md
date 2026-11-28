@@ -16,6 +16,10 @@ Le module `src/modules/matching/` respecte strictement l'isolation par couches :
 - **Match mutuel atomique & D5 (`SubmitDecisionUseCase`)** :
   - Toute décision hors des suggestions du jour actives est rejetée (`403 FORBIDDEN`).
   - Lors d'un `INTERESTED` mutuel sur le même `MatchMode`, `Match` (`userLowId < userHighId`) et `Conversation` (`isReadOnly = false`, ouverte dès le match — **D5**) sont créés atomiquement dans `PrismaMatchingUnitOfWork`, et `MatchCreatedEvent` est publié sur `IDomainEventBus`.
+- **Concurrence & Normalisation UUID (Correctifs Phase 3)** :
+  - Normalisation systématique `.trim().toLowerCase()` dans `CanonicalUserPair`, `SubmitDecisionUseCase`, `BlockUserUseCase`, `UnblockUserUseCase`, `UnmatchUseCase` et `PrismaUserBlockRepository`.
+  - Verrou pessimiste déterministe `lockUserPair` (`SELECT user_id FROM user_profiles WHERE user_id IN ($1::uuid, $2::uuid) ORDER BY user_id FOR UPDATE`) exécuté dans `PrismaMatchingUnitOfWork` avant les contrôles de quota (`countDecisionsInRange`), de décision réciproque et de création de match sous `READ COMMITTED`.
+  - Mise à jour conditionnelle `status: 'ACTIVE'` dans `unmatchAndCloseRelations` (couplée au verrou de paire) pour empêcher qu'un `unmatch` concurrent n'écrase un `BLOCKED` et n'émette un événement obsolète.
 - **Unmatch & Blocage (`UnmatchUseCase`, `BlockUserUseCase`)** :
   - `POST /api/v1/matching/matches/{matchId}/unmatch` clôture le `Match` (`UNMATCHED`), le `DuoJourney` (`UNMATCHED`) et la `Conversation` (`isReadOnly = true`), et émet `MatchUnmatchedEvent` (ainsi que `JourneyStatusChangedEvent` si un parcours ouvert est clôturé).
   - `POST /api/v1/blocks` crée `UserBlock`, clôture immédiatement les `Match` (`BLOCKED`), `DuoJourney` (`BLOCKED`) et `Conversation` (`isReadOnly = true`) partagés, et émet `AccountBlockedEvent`. Le blocage cache symétriquement les profils dans les suggestions et matchs.
