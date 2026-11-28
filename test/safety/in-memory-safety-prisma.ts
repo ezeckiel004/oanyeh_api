@@ -273,7 +273,7 @@ export class InMemorySafetyPrismaMock {
     findUnique: async (args: {
       where: { id?: string; email?: string; phoneE164?: string };
       include?: { profile?: boolean | { select?: { userId?: boolean } } };
-      select?: { id?: boolean };
+      select?: { id?: boolean; status?: boolean };
     }) => {
       let found: UserRecord | null = null;
       for (const record of this.users.values()) {
@@ -293,8 +293,11 @@ export class InMemorySafetyPrismaMock {
       if (!found) {
         return null;
       }
-      if (args.select?.id) {
-        return { id: found.id };
+      if (args.select) {
+        return {
+          ...(args.select.id ? { id: found.id } : {}),
+          ...(args.select.status ? { status: found.status } : {}),
+        };
       }
       const profile = this.profiles.get(found.id) ?? null;
       return {

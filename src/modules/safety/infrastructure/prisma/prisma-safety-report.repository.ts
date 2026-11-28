@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../shared/infrastructure/prisma/prisma.service';
 import {
+  AccountStatus,
   BlockRelationsResult,
   ReportContextType,
   ReportRecord,
@@ -16,12 +17,12 @@ type PrismaClientLike = PrismaService | Prisma.TransactionClient;
 export class PrismaSafetyReportRepository implements ISafetyReportRepository {
   constructor(private readonly prisma: PrismaClientLike) {}
 
-  async userExists(userId: string): Promise<boolean> {
+  async findUserStatus(userId: string): Promise<AccountStatus | null> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true },
+      select: { status: true },
     });
-    return user !== null;
+    return user?.status ?? null;
   }
 
   async findTargetContext(

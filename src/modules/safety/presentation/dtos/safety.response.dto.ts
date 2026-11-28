@@ -171,7 +171,7 @@ export class UserDataExportResponseDto {
   @ApiProperty({ type: ExportedAuthUserViewDto })
   account!: ExportedAuthUserViewDto;
 
-  @ApiPropertyOptional({ type: ExportedProfileViewDto, nullable: true })
+  @ApiProperty({ type: ExportedProfileViewDto, nullable: true })
   profile!: ExportedProfileViewDto | null;
 
   @ApiProperty({ type: [ExportedConsentViewDto] })

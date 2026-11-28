@@ -183,6 +183,34 @@ describe('ReportContextPolicy (Unit)', () => {
     ).toThrow(JourneyAnswerNotRevealedForReportError);
   });
 
+  it('rejects JOURNEY_ANSWER report when answer is missing or wrong target kind', () => {
+    expect(() =>
+      ReportContextPolicy.assertCanReport({
+        reporterId,
+        reportedUserId,
+        contextType: 'JOURNEY_ANSWER',
+        contextId,
+        targetContext: null,
+      }),
+    ).toThrow(ReportTargetNotFoundError);
+
+    expect(() =>
+      ReportContextPolicy.assertCanReport({
+        reporterId,
+        reportedUserId,
+        contextType: 'JOURNEY_ANSWER',
+        contextId,
+        targetContext: {
+          kind: 'CHAT_MESSAGE',
+          messageId: contextId,
+          senderId: reportedUserId,
+          participantAId: reporterId,
+          participantBId: reportedUserId,
+        },
+      }),
+    ).toThrow(ReportTargetNotFoundError);
+  });
+
   it('rejects JOURNEY_ANSWER report when reporter is not a journey participant', () => {
     expect(() =>
       ReportContextPolicy.assertCanReport({
@@ -202,7 +230,7 @@ describe('ReportContextPolicy (Unit)', () => {
     ).toThrow(ReportContextForbiddenError);
   });
 
-  it('allows JOURNEY_ANSWER report when tier is COMPLETED and author matches reportedUserId', () => {
+  it('rejects JOURNEY_ANSWER report when tier is COMPLETED but answer belongs to another user', () => {
     expect(() =>
       ReportContextPolicy.assertCanReport({
         reporterId,
@@ -212,12 +240,38 @@ describe('ReportContextPolicy (Unit)', () => {
         targetContext: {
           kind: 'JOURNEY_ANSWER',
           answerId: contextId,
-          authorUserId: reportedUserId,
+          authorUserId: reporterId,
+          tierStatus: 'COMPLETED',
+          participantAId: reporterId,
+          participantBId: reportedUserId,
+        },
+      }),
+    ).toThrow(InvalidReportContextError);
+  });
+
+  it('allows JOURNEY_ANSWER report when tier is COMPLETED and author matches reportedUserId (participant B)', () => {
+    expect(() =>
+      ReportContextPolicy.assertCanReport({
+        reporterId: reportedUserId,
+        reportedUserId: reporterId,
+        contextType: 'JOURNEY_ANSWER',
+        contextId,
+        targetContext: {
+          kind: 'JOURNEY_ANSWER',
+          answerId: contextId,
+          authorUserId: reporterId,
           tierStatus: 'COMPLETED',
           participantAId: reporterId,
           participantBId: reportedUserId,
         },
       }),
     ).not.toThrow();
+  });
+
+  it('constructs default safety domain errors cleanly', () => {
+    expect(new MissingReportContextIdError().statusCode).toBe(400);
+    expect(new InvalidReportContextError().statusCode).toBe(400);
+    expect(new ReportTargetNotFoundError().statusCode).toBe(404);
+    expect(new ReportContextForbiddenError().statusCode).toBe(403);
   });
 });

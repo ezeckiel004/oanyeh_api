@@ -618,5 +618,23 @@ describe('Safety Module HTTP Integration (/api/v1/safety/*)', () => {
         refreshToken: sarah.refreshToken,
       })
       .expect(401);
+
+    // Still-unexpired accessToken of deleted user cannot report or export (403 ACCOUNT_SUSPENDED)
+    const deletedReportRes = await request(app.getHttpServer())
+      .post('/api/v1/safety/reports')
+      .set('Authorization', `Bearer ${sarah.accessToken}`)
+      .send({
+        reportedUserId: david.userId,
+        contextType: 'PROFILE',
+        reason: 'HARASSMENT',
+      })
+      .expect(403);
+    expect(deletedReportRes.body.errorCode).toBe('ACCOUNT_SUSPENDED');
+
+    const deletedExportRes = await request(app.getHttpServer())
+      .get('/api/v1/safety/account/export')
+      .set('Authorization', `Bearer ${sarah.accessToken}`)
+      .expect(403);
+    expect(deletedExportRes.body.errorCode).toBe('ACCOUNT_SUSPENDED');
   });
 });

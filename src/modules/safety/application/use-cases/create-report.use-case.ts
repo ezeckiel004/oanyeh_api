@@ -4,6 +4,8 @@ import { IIdGenerator } from '../../../../shared/domain/ports/id-generator.port'
 import { AccountBlockedEvent } from '../../../../shared/events/account.events';
 import { BlockRelationsResult, ReportTargetContext } from '../../domain/entities/safety.types';
 import {
+  AccountDeletedOrUnavailableError,
+  AccountSuspendedForSafetyError,
   ReportedUserNotFoundError,
   SelfReportNotAllowedError,
 } from '../../domain/errors/safety.errors';
@@ -22,12 +24,24 @@ export class CreateReportUseCase {
   ) {}
 
   async execute(input: CreateReportInput): Promise<CreateReportOutput> {
+    const reporterStatus = await this.reportRepository.findUserStatus(input.reporterId);
+    if (!reporterStatus) {
+      throw new AccountDeletedOrUnavailableError();
+    }
+    if (
+      reporterStatus === 'DELETED' ||
+      reporterStatus === 'SUSPENDED' ||
+      reporterStatus === 'BANNED'
+    ) {
+      throw new AccountSuspendedForSafetyError();
+    }
+
     if (input.reporterId === input.reportedUserId) {
       throw new SelfReportNotAllowedError();
     }
 
-    const reportedUserExists = await this.reportRepository.userExists(input.reportedUserId);
-    if (!reportedUserExists) {
+    const reportedUserStatus = await this.reportRepository.findUserStatus(input.reportedUserId);
+    if (!reportedUserStatus) {
       throw new ReportedUserNotFoundError();
     }
 

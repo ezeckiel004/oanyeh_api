@@ -1,4 +1,5 @@
 import {
+  AccountStatus,
   BlockRelationsResult,
   ReportContextType,
   ReportReason,
@@ -18,7 +19,7 @@ export interface CreateReportData {
 }
 
 export interface ISafetyReportRepository {
-  userExists(userId: string): Promise<boolean>;
+  findUserStatus(userId: string): Promise<AccountStatus | null>;
   findTargetContext(
     contextType: Exclude<ReportContextType, 'PROFILE'>,
     contextId: string,
