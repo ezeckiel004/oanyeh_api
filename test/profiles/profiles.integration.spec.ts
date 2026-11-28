@@ -453,4 +453,34 @@ describe('Profiles Module HTTP Integration (/api/v1/profile/*)', () => {
       .expect(400);
     expect(unknownValue.body.errorCode).toBe('VALIDATION_ERROR');
   });
+
+  it('rejects string booleans on granted and isDiscoverable with 400 VALIDATION_ERROR', async () => {
+    seedActiveUserWithMandatoryConsents();
+
+    const invalidGranted = await request(app.getHttpServer())
+      .post('/api/v1/profile/consents')
+      .set('Authorization', getAuthHeader())
+      .send({
+        consentType: 'SENSITIVE_DATA_FAITH_AND_VALUES',
+        policyVersion: '2026-11',
+        granted: 'false',
+      })
+      .expect(400);
+    expect(invalidGranted.body.errorCode).toBe('VALIDATION_ERROR');
+
+    const invalidDiscoverable = await request(app.getHttpServer())
+      .put('/api/v1/profile/me')
+      .set('Authorization', getAuthHeader())
+      .send({
+        displayName: 'Sarah',
+        gender: 'WOMAN',
+        relationshipMode: 'DATING',
+        faithPreference: 'WITHOUT_FAITH',
+        intentions: ['SERIOUS_RELATIONSHIP'],
+        values: ['HONESTY'],
+        isDiscoverable: 'false',
+      })
+      .expect(400);
+    expect(invalidDiscoverable.body.errorCode).toBe('VALIDATION_ERROR');
+  });
 });

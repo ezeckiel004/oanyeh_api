@@ -98,14 +98,18 @@ describe('ProfilePolicy & Value Objects', () => {
       const birthDate = new Date('2000-06-15T00:00:00.000Z');
       const dayBefore = new Date('2026-06-14T23:59:59.999Z');
       const exactDay = new Date('2026-06-15T00:00:00.000Z');
+      const monthBefore = new Date('2026-05-20T00:00:00.000Z');
+      const monthAfter = new Date('2026-07-01T00:00:00.000Z');
 
       expect(ProfilePolicy.calculateAgeInYearsUtc(birthDate, dayBefore)).toBe(25);
+      expect(ProfilePolicy.calculateAgeInYearsUtc(birthDate, monthBefore)).toBe(25);
       expect(ProfilePolicy.calculateAgeInYearsUtc(birthDate, exactDay)).toBe(26);
+      expect(ProfilePolicy.calculateAgeInYearsUtc(birthDate, monthAfter)).toBe(26);
     });
   });
 
-  describe('Intentions, values & value objects', () => {
-    it('validates and deduplicates intentions (1..3) and values (1..5)', () => {
+  describe('Intentions, values, seekingGenders & value objects', () => {
+    it('validates and deduplicates intentions (1..3), values (1..5), and seekingGenders', () => {
       expect(
         ProfilePolicy.validateIntentions(['SERIOUS_RELATIONSHIP', 'SERIOUS_RELATIONSHIP']),
       ).toEqual(['SERIOUS_RELATIONSHIP']);
@@ -126,22 +130,79 @@ describe('ProfilePolicy & Value Objects', () => {
         'HONESTY',
         'KINDNESS',
       ]);
+      expect(() => ProfilePolicy.validateValues([])).toThrow(ValidationDomainError);
+      expect(() =>
+        ProfilePolicy.validateValues([
+          'HONESTY',
+          'KINDNESS',
+          'RESPECT',
+          'LOYALTY',
+          'FAMILY',
+          'EMPATHY',
+        ]),
+      ).toThrow(ValidationDomainError);
       expect(() => ProfilePolicy.validateValues(['UNKNOWN_VALUE'])).toThrow(ValidationDomainError);
+
+      expect(ProfilePolicy.validateSeekingGenders(['MAN', 'MAN', 'WOMAN'])).toEqual([
+        'MAN',
+        'WOMAN',
+      ]);
+      expect(() => ProfilePolicy.validateSeekingGenders(['INVALID_GENDER' as never])).toThrow(
+        ValidationDomainError,
+      );
+      expect(ProfilePolicy.isMandatoryDiscoveryConsent('TERMS_OF_SERVICE')).toBe(true);
+      expect(ProfilePolicy.isMandatoryDiscoveryConsent('AI_SUMMARY_PROCESSING')).toBe(false);
     });
 
     it('validates DisplayName, CountryCode and GeoLocation invariants', () => {
       expect(DisplayName.create('  Sarah  ').value).toBe('Sarah');
       expect(() => DisplayName.create('A')).toThrow(ValidationDomainError);
+      expect(() => DisplayName.create('A'.repeat(41))).toThrow(ValidationDomainError);
 
       expect(CountryCode.create('fr').value).toBe('FR');
       expect(() => CountryCode.create('FRA')).toThrow(ValidationDomainError);
+      expect(() => CountryCode.create('1A')).toThrow(ValidationDomainError);
 
       expect(() =>
         GeoLocation.create({ latitude: 45.76, longitude: null, searchRadiusKm: 50 }),
       ).toThrow(ValidationDomainError);
       expect(() =>
+        GeoLocation.create({ latitude: null, longitude: 4.83, searchRadiusKm: 50 }),
+      ).toThrow(ValidationDomainError);
+      expect(() =>
+        GeoLocation.create({ latitude: -91, longitude: 4.83, searchRadiusKm: 50 }),
+      ).toThrow(ValidationDomainError);
+      expect(() =>
+        GeoLocation.create({ latitude: 91, longitude: 4.83, searchRadiusKm: 50 }),
+      ).toThrow(ValidationDomainError);
+      expect(() =>
+        GeoLocation.create({ latitude: Number.NaN, longitude: 4.83, searchRadiusKm: 50 }),
+      ).toThrow(ValidationDomainError);
+      expect(() =>
+        GeoLocation.create({ latitude: 45.76, longitude: -181, searchRadiusKm: 50 }),
+      ).toThrow(ValidationDomainError);
+      expect(() =>
+        GeoLocation.create({ latitude: 45.76, longitude: 181, searchRadiusKm: 50 }),
+      ).toThrow(ValidationDomainError);
+      expect(() =>
+        GeoLocation.create({
+          latitude: 45.76,
+          longitude: Number.POSITIVE_INFINITY,
+          searchRadiusKm: 50,
+        }),
+      ).toThrow(ValidationDomainError);
+      expect(() =>
         GeoLocation.create({ latitude: 45.76, longitude: 4.83, searchRadiusKm: 4 }),
       ).toThrow(ValidationDomainError);
+      expect(() =>
+        GeoLocation.create({ latitude: 45.76, longitude: 4.83, searchRadiusKm: 501 }),
+      ).toThrow(ValidationDomainError);
+      expect(() =>
+        GeoLocation.create({ latitude: 45.76, longitude: 4.83, searchRadiusKm: 12.5 }),
+      ).toThrow(ValidationDomainError);
+      expect(() =>
+        GeoLocation.create({ latitude: null, longitude: null, searchRadiusKm: null }),
+      ).not.toThrow();
       expect(() =>
         GeoLocation.create({ latitude: 45.76, longitude: 4.83, searchRadiusKm: 50 }),
       ).not.toThrow();

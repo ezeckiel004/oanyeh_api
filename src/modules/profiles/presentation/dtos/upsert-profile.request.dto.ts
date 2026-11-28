@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -130,6 +131,7 @@ export class UpsertProfileRequestDto {
   ageRangeMax?: number;
 
   @ApiPropertyOptional({ default: true })
+  @Transform(({ obj, key }) => (obj as Record<string, unknown>)[key])
   @ValidateIf((_obj, value) => value !== undefined)
   @IsBoolean({ message: 'Le champ isDiscoverable doit être un booléen.' })
   isDiscoverable?: boolean;

@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsBoolean, IsIn, IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import { CONSENT_TYPES, ConsentType } from '../../domain/entities/profile-types';
 
@@ -14,6 +15,7 @@ export class RecordConsentRequestDto {
   policyVersion!: string;
 
   @ApiProperty({ example: true })
+  @Transform(({ obj, key }) => (obj as Record<string, unknown>)[key])
   @IsBoolean({ message: 'Le champ granted doit être un booléen.' })
   granted!: boolean;
 }
