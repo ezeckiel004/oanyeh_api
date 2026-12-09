@@ -1,4 +1,5 @@
 import {
+  CannotDowngradeBannedAccountError,
   CannotModerateDeletedAccountError,
   InvalidModerationActionError,
   ReportAlreadyFinalizedError,
@@ -187,6 +188,19 @@ describe('ModerationActionPolicy', () => {
         now,
       }),
     ).toThrow(CannotModerateDeletedAccountError);
+
+    expect(() =>
+      ModerationActionPolicy.evaluate({
+        reportId: 'r-1',
+        currentReportStatus: 'OPEN',
+        targetUserId: 'u-1',
+        targetUserStatus: 'BANNED',
+        requestedStatus: 'RESOLVED',
+        moderationAction: 'SUSPEND_USER',
+        suspensionDays: 7,
+        now,
+      }),
+    ).toThrow(CannotDowngradeBannedAccountError);
 
     const banDecision = ModerationActionPolicy.evaluate({
       reportId: 'r-1',

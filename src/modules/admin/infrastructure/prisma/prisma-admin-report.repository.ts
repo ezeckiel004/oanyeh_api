@@ -74,9 +74,12 @@ export class PrismaAdminReportRepository implements IAdminReportRepository {
     return user?.status ?? null;
   }
 
-  async updateReportResolution(data: UpdateReportResolutionData): Promise<AdminReportRecord> {
-    const updated = await this.prisma.report.update({
-      where: { id: data.reportId },
+  async updateReportResolution(data: UpdateReportResolutionData): Promise<boolean> {
+    const result = await this.prisma.report.updateMany({
+      where: {
+        id: data.reportId,
+        status: { in: ['OPEN', 'IN_REVIEW'] },
+      },
       data: {
         status: data.status,
         moderationAction: data.moderationAction,
@@ -85,7 +88,7 @@ export class PrismaAdminReportRepository implements IAdminReportRepository {
         resolvedAt: data.resolvedAt,
       },
     });
-    return mapReportRecord(updated);
+    return result.count === 1;
   }
 
   async createModerationLog(data: CreateModerationLogData): Promise<AdminModerationLogRecord> {

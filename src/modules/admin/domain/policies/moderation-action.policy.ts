@@ -1,5 +1,6 @@
 import { AccountStatus, ModerationAction, ReportStatus } from '../entities/admin.types';
 import {
+  CannotDowngradeBannedAccountError,
   CannotModerateDeletedAccountError,
   InvalidModerationActionError,
   ReportAlreadyFinalizedError,
@@ -76,6 +77,10 @@ export class ModerationActionPolicy {
         throw new CannotModerateDeletedAccountError(input.targetUserId);
       }
 
+      if (input.targetUserStatus === 'BANNED') {
+        throw new CannotDowngradeBannedAccountError(input.targetUserId);
+      }
+
       const suspendedUntil = new Date(input.now.getTime() + input.suspensionDays * MS_PER_DAY);
       return {
         reportStatus: input.requestedStatus,
@@ -99,6 +104,10 @@ export class ModerationActionPolicy {
     if (input.moderationAction === 'BAN_USER') {
       if (input.targetUserStatus === 'DELETED') {
         throw new CannotModerateDeletedAccountError(input.targetUserId);
+      }
+
+      if (input.targetUserStatus === 'BANNED') {
+        throw new CannotDowngradeBannedAccountError(input.targetUserId);
       }
 
       return {

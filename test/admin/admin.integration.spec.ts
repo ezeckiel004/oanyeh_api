@@ -655,4 +655,104 @@ describe('Admin Module HTTP Integration (/api/v1/admin/*)', () => {
       'David : Profil signalé pour test modération',
     );
   });
+
+  it('rejects explicit null fields on PATCH /admin/questions/:questionId with 400 VALIDATION_ERROR', async () => {
+    const adminToken = tokenFor(ADMIN_ID, AccountRole.ADMIN);
+
+    const createdRes = await request(app.getHttpServer())
+      .post('/api/v1/admin/questions')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send(validQuestionBody)
+      .expect(201);
+    const questionId = createdRes.body.id as string;
+
+    for (const invalidPatch of [
+      { tierNumber: null },
+      { category: null },
+      { questionType: null },
+      { withFaith: null },
+      { withoutFaith: null },
+    ]) {
+      const res = await request(app.getHttpServer())
+        .patch(`/api/v1/admin/questions/${questionId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send(invalidPatch)
+        .expect(400);
+      expect(res.body.errorCode).toBe('VALIDATION_ERROR');
+    }
+  });
+
+  it('blocks BANNED -> SUSPENDED downgrade (409 CONFLICT) and rejects concurrent double report resolution (409 CONFLICT)', async () => {
+    const adminToken = tokenFor(ADMIN_ID, AccountRole.ADMIN);
+    const modToken = tokenFor(MODERATOR_ID, AccountRole.MODERATOR);
+    const now = new Date('2026-11-29T09:50:00.000Z');
+
+    // 1. Target user is already BANNED -> SUSPEND_USER must fail with 409 CONFLICT
+    const existingTarget = prismaMock.users.get(TARGET_USER_ID)!;
+    prismaMock.users.set(TARGET_USER_ID, { ...existingTarget, status: AccountStatus.BANNED });
+
+    const downgradeReportId = '96000000-0000-4000-8000-000000000001';
+    prismaMock.reports.set(downgradeReportId, {
+      id: downgradeReportId,
+      reporterId: REPORTER_ID,
+      reportedUserId: TARGET_USER_ID,
+      contextType: 'PROFILE',
+      contextId: null,
+      reason: 'HARASSMENT',
+      details: null,
+      status: 'OPEN',
+      moderationAction: null,
+      moderatorNote: null,
+      reviewedById: null,
+      createdAt: now,
+      resolvedAt: null,
+    });
+
+    const downgradeRes = await request(app.getHttpServer())
+      .patch(`/api/v1/admin/reports/${downgradeReportId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        status: 'RESOLVED',
+        moderationAction: 'SUSPEND_USER',
+        suspensionDays: 7,
+      })
+      .expect(409);
+    expect(downgradeRes.body.errorCode).toBe('CONFLICT');
+    expect(prismaMock.users.get(TARGET_USER_ID)?.status).toBe('BANNED');
+    expect(prismaMock.moderationLogs).toHaveLength(0);
+
+    // 2. Concurrent resolution of the same OPEN report -> exactly one 200 and one 409 CONFLICT
+    prismaMock.users.set(TARGET_USER_ID, { ...existingTarget, status: AccountStatus.ACTIVE });
+    const concurrentReportId = '97000000-0000-4000-8000-000000000001';
+    prismaMock.reports.set(concurrentReportId, {
+      id: concurrentReportId,
+      reporterId: REPORTER_ID,
+      reportedUserId: TARGET_USER_ID,
+      contextType: 'PROFILE',
+      contextId: null,
+      reason: 'SPAM_SCAM',
+      details: null,
+      status: 'OPEN',
+      moderationAction: null,
+      moderatorNote: null,
+      reviewedById: null,
+      createdAt: now,
+      resolvedAt: null,
+    });
+
+    const [resA, resB] = await Promise.all([
+      request(app.getHttpServer())
+        .patch(`/api/v1/admin/reports/${concurrentReportId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ status: 'RESOLVED', moderationAction: 'WARNING' }),
+      request(app.getHttpServer())
+        .patch(`/api/v1/admin/reports/${concurrentReportId}`)
+        .set('Authorization', `Bearer ${modToken}`)
+        .send({ status: 'DISMISSED', moderationAction: 'NONE' }),
+    ]);
+
+    const statuses = [resA.status, resB.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 409]);
+    expect(prismaMock.moderationLogs).toHaveLength(1);
+  });
 });

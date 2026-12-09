@@ -2,7 +2,11 @@ import { IClock } from '../../../../shared/domain/ports/clock.port';
 import { IDomainEventBus } from '../../../../shared/domain/ports/domain-event-bus.port';
 import { IIdGenerator } from '../../../../shared/domain/ports/id-generator.port';
 import { AccountStatusChangedEvent } from '../../../../shared/events/account.events';
-import { ReportNotFoundError, TargetUserNotFoundError } from '../../domain/errors/admin.errors';
+import {
+  ReportAlreadyFinalizedError,
+  ReportNotFoundError,
+  TargetUserNotFoundError,
+} from '../../domain/errors/admin.errors';
 import { ModerationActionPolicy } from '../../domain/policies/moderation-action.policy';
 import { QuestionDualVariantPolicy } from '../../domain/policies/question-dual-variant.policy';
 import { IAdminUnitOfWork } from '../../domain/ports/admin-unit-of-work.port';
@@ -47,7 +51,7 @@ export class ResolveReportUseCase {
           now,
         });
 
-        await ctx.reports.updateReportResolution({
+        const updated = await ctx.reports.updateReportResolution({
           reportId,
           status: decision.reportStatus,
           moderationAction: decision.moderationAction,
@@ -55,6 +59,9 @@ export class ResolveReportUseCase {
           reviewedById: actorId,
           resolvedAt: decision.resolvedAt,
         });
+        if (!updated) {
+          throw new ReportAlreadyFinalizedError(reportId, 'FINALIZED');
+        }
 
         await ctx.reports.createModerationLog({
           id: moderationLogId,

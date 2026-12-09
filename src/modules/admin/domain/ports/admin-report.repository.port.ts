@@ -42,7 +42,7 @@ export interface IAdminReportRepository {
   findById(reportId: string): Promise<AdminReportRecord | null>;
   findDetailById(reportId: string): Promise<AdminReportDetailRecord | null>;
   findUserStatus(userId: string): Promise<AccountStatus | null>;
-  updateReportResolution(data: UpdateReportResolutionData): Promise<AdminReportRecord>;
+  updateReportResolution(data: UpdateReportResolutionData): Promise<boolean>;
   createModerationLog(data: CreateModerationLogData): Promise<AdminModerationLogRecord>;
   applyAccountSanction(params: {
     targetUserId: string;

@@ -15,6 +15,7 @@ import {
   InvalidQuestionVariantError,
   QuestionCodeAlreadyExistsError,
   QuestionNotFoundError,
+  ReportAlreadyFinalizedError,
   ReportNotFoundError,
   TargetUserNotFoundError,
 } from '../../src/modules/admin/domain/errors/admin.errors';
@@ -336,6 +337,7 @@ describe('Admin Application Use Cases & Mapper', () => {
       resolvedAt: null,
     });
     repo.findUserStatus.mockResolvedValueOnce('ACTIVE');
+    repo.updateReportResolution.mockResolvedValueOnce(true);
     repo.findDetailById.mockResolvedValueOnce({
       id: 'r-1',
       reporterId: 'u-1',
@@ -390,6 +392,7 @@ describe('Admin Application Use Cases & Mapper', () => {
       resolvedAt: null,
     });
     repo.findUserStatus.mockResolvedValueOnce('ACTIVE');
+    repo.updateReportResolution.mockResolvedValueOnce(true);
     repo.findDetailById.mockResolvedValueOnce({
       id: 'r-2',
       reporterId: 'u-1',
@@ -423,5 +426,34 @@ describe('Admin Application Use Cases & Mapper', () => {
       closeActiveRelations: true,
     });
     expect(eventBus.publish).toHaveBeenCalledWith(expect.any(AccountStatusChangedEvent));
+
+    // Concurrent resolution conflict -> updateReportResolution returns false -> 409 CONFLICT
+    repo.findById.mockResolvedValueOnce({
+      id: 'r-3',
+      reporterId: 'u-1',
+      reportedUserId: 'u-2',
+      contextType: 'PROFILE',
+      contextId: null,
+      reason: 'SPAM_SCAM',
+      details: null,
+      status: 'OPEN',
+      moderationAction: null,
+      moderatorNote: null,
+      reviewedById: null,
+      createdAt: now,
+      resolvedAt: null,
+    });
+    repo.findUserStatus.mockResolvedValueOnce('ACTIVE');
+    repo.updateReportResolution.mockResolvedValueOnce(false);
+
+    await expect(
+      useCase.execute({
+        reportId: 'r-3',
+        actorId: 'admin-1',
+        status: 'RESOLVED',
+        moderationAction: 'BAN_USER',
+      }),
+    ).rejects.toThrow(ReportAlreadyFinalizedError);
+    expect(repo.createModerationLog).toHaveBeenCalledTimes(2);
   });
 });

@@ -108,31 +108,31 @@ export class AdminCreateQuestionRequestDto {
 
 export class AdminUpdateQuestionRequestDto {
   @ApiPropertyOptional({ minimum: 1, maximum: 5 })
-  @IsOptional()
+  @ValidateIf((_obj, value) => value !== undefined)
   @IsInt({ message: 'Le numéro de palier doit être un entier.' })
   @Min(1, { message: 'Le numéro de palier doit être compris entre 1 et 5.' })
   @Max(5, { message: 'Le numéro de palier doit être compris entre 1 et 5.' })
   tierNumber?: number;
 
   @ApiPropertyOptional({ enum: QUESTION_CATEGORIES })
-  @IsOptional()
+  @ValidateIf((_obj, value) => value !== undefined)
   @IsIn(QUESTION_CATEGORIES, { message: 'La catégorie de question est invalide.' })
   category?: QuestionCategory;
 
   @ApiPropertyOptional({ enum: QUESTION_TYPES })
-  @IsOptional()
+  @ValidateIf((_obj, value) => value !== undefined)
   @IsIn(QUESTION_TYPES, { message: 'Le type de question est invalide.' })
   questionType?: QuestionType;
 
   @ApiPropertyOptional({ type: AdminQuestionVariantInputDto })
-  @IsOptional()
+  @ValidateIf((_obj, value) => value !== undefined)
   @IsObject({ message: 'La variante WITH_FAITH doit être un objet valide.' })
   @ValidateNested()
   @Type(() => AdminQuestionVariantInputDto)
   withFaith?: AdminQuestionVariantInputDto;
 
   @ApiPropertyOptional({ type: AdminQuestionVariantInputDto })
-  @IsOptional()
+  @ValidateIf((_obj, value) => value !== undefined)
   @IsObject({ message: 'La variante WITHOUT_FAITH doit être un objet valide.' })
   @ValidateNested()
   @Type(() => AdminQuestionVariantInputDto)

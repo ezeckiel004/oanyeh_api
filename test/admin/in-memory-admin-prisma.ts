@@ -469,6 +469,18 @@ export class InMemoryAdminPrismaMock {
       this.reports.set(existing.id, updated);
       return updated;
     },
+    updateMany: async (args: {
+      where: { id: string; status: { in: ReportStatus[] } };
+      data: Partial<InMemoryReport>;
+    }) => {
+      const existing = this.reports.get(args.where.id);
+      if (!existing || !args.where.status.in.includes(existing.status)) {
+        return { count: 0 };
+      }
+      const updated: InMemoryReport = { ...existing, ...args.data };
+      this.reports.set(existing.id, updated);
+      return { count: 1 };
+    },
   };
 
   readonly moderationLog = {

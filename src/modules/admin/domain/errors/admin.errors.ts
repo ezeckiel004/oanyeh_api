@@ -51,3 +51,13 @@ export class CannotModerateDeletedAccountError extends ConflictDomainError {
     super('CONFLICT', 'Impossible de suspendre ou bannir un compte déjà supprimé.', { userId });
   }
 }
+
+export class CannotDowngradeBannedAccountError extends ConflictDomainError {
+  constructor(userId: string) {
+    super(
+      'CONFLICT',
+      'Impossible de rétrograder un compte définitivement banni vers une suspension temporaire.',
+      { userId },
+    );
+  }
+}
