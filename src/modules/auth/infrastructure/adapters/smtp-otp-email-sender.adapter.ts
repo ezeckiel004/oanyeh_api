@@ -40,7 +40,10 @@ export class SmtpOtpEmailSenderAdapter implements IOtpEmailSenderPort {
       "Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet e-mail.",
     ].join('\r\n');
 
-    if (this.host.toLowerCase() === 'api.brevo.com') {
+    const normalizedHost = this.host.trim().toLowerCase();
+    const isBrevoApiKey = this.pass.trim().startsWith('xkeysib-');
+
+    if (normalizedHost === 'api.brevo.com' || isBrevoApiKey) {
       await this.sendViaBrevoApi(safeFrom, safeTo, subject, textBody);
     } else {
       const mimeMessage = [
