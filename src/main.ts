@@ -5,6 +5,7 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { createCorsOptions } from './shared/config/cors.config';
 import { EnvConfig } from './shared/config/env.schema';
 import { PiiRedactingLogger } from './shared/infrastructure/logging/pii-redacting.logger';
 
@@ -16,19 +17,16 @@ async function bootstrap(): Promise<void> {
   });
 
   app.useLogger(logger);
-  app.use(helmet());
 
   const configService = app.get<ConfigService<EnvConfig, true>>(ConfigService);
   const corsOriginsRaw = configService.get('CORS_ORIGINS', { infer: true });
-  const corsOrigins = corsOriginsRaw
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter((origin) => origin.length > 0);
 
-  app.enableCors({
-    origin: corsOrigins.length > 0 ? corsOrigins : true,
-    credentials: true,
-  });
+  app.enableCors(createCorsOptions(corsOriginsRaw));
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
 
   app.setGlobalPrefix('api/v1');
 
