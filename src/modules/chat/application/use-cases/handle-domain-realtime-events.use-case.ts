@@ -13,11 +13,13 @@ import { SummaryReadyEvent } from '../../../../shared/events/summary.events';
 import { IChatMatchContextReader } from '../../domain/ports/chat-match-context-reader.port';
 import { IChatRealtimePublisher } from '../../domain/ports/chat-realtime-publisher.port';
 import { normalizeUuid } from '../../domain/value-objects/uuid.vo';
+import { PostAiCompanionMessageUseCase } from './post-ai-companion-message.use-case';
 
 export class HandleDomainRealtimeEventsUseCase {
   constructor(
     private readonly matchContextReader: IChatMatchContextReader,
     private readonly realtimePublisher: IChatRealtimePublisher,
+    private readonly postAiCompanionMessageUseCase?: PostAiCompanionMessageUseCase,
   ) {}
 
   async onMatchCreated(event: MatchCreatedEvent): Promise<void> {
@@ -64,6 +66,14 @@ export class HandleDomainRealtimeEventsUseCase {
       },
       matchedAt: matchedAtIso,
     });
+
+    if (this.postAiCompanionMessageUseCase && context?.conversationId) {
+      const conversationId = context.conversationId;
+      const companionUseCase = this.postAiCompanionMessageUseCase;
+      setImmediate(() => {
+        void companionUseCase.postWelcomeIfEmpty(conversationId).catch(() => undefined);
+      });
+    }
   }
 
   /**
@@ -121,6 +131,15 @@ export class HandleDomainRealtimeEventsUseCase {
         readyAt: payload.readyAt.toISOString(),
       },
     );
+
+    if (this.postAiCompanionMessageUseCase && payload.summaryStatus === 'READY') {
+      const companionUseCase = this.postAiCompanionMessageUseCase;
+      setImmediate(() => {
+        void companionUseCase
+          .postSummaryReflection(journeyId, payload.tierNumber)
+          .catch(() => undefined);
+      });
+    }
   }
 
   onJourneyStatusChanged(event: JourneyStatusChangedEvent): void {

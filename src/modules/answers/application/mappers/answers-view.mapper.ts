@@ -25,6 +25,9 @@ export class AnswersViewMapper {
       justRevealed: outcome.justRevealed,
       nextTierUnlocked: outcome.nextTierUnlocked,
       unlockedTierNumber: outcome.unlockedTierNumber,
+      nextTierAvailableAt: outcome.nextTierAvailableAt
+        ? outcome.nextTierAvailableAt.toISOString()
+        : null,
     };
   }
 
@@ -36,6 +39,9 @@ export class AnswersViewMapper {
       revealedAt: projected.revealedAt.toISOString(),
       nextTierUnlocked: projected.nextTierUnlocked,
       nextTierNumber: projected.nextTierNumber,
+      nextTierAvailableAt: projected.nextTierAvailableAt
+        ? projected.nextTierAvailableAt.toISOString()
+        : null,
       items: projected.items.map((item) => ({
         journeyQuestionId: item.journeyQuestionId,
         orderIndex: item.orderIndex,

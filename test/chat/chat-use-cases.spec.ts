@@ -324,6 +324,7 @@ describe('Chat Application Use-Cases (unit)', () => {
       messageId: MSG_ID,
       conversationId: CONV_ID,
       senderId: USER_A,
+      senderType: 'USER',
       body: 'Bonjour !',
       readAt: null,
       createdAt: FIXED_NOW.toISOString(),
@@ -341,6 +342,7 @@ describe('Chat Application Use-Cases (unit)', () => {
       conversationId: CONV_ID,
       clientMessageId: CLIENT_MSG_ID,
       senderId: USER_A,
+      senderType: 'USER',
       body: 'Bonjour !',
       createdAt: FIXED_NOW.toISOString(),
     });

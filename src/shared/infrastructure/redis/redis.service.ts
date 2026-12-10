@@ -22,6 +22,7 @@ export class RedisService implements OnModuleDestroy {
       maxRetriesPerRequest: 2,
       enableReadyCheck: true,
     });
+    this.client.on('error', () => undefined);
   }
 
   getClient(): Redis {
@@ -38,6 +39,10 @@ export class RedisService implements OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
+    if (this.client.status === 'wait' || this.client.status === 'end') {
+      this.client.disconnect();
+      return;
+    }
     try {
       await this.client.quit();
     } catch {

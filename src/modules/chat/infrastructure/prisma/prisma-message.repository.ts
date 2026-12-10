@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../shared/infrastructure/prisma/prisma.service';
-import { MessageRecord } from '../../domain/entities/chat-types';
+import { MessageRecord, MessageSenderType } from '../../domain/entities/chat-types';
 import { CursorPosition } from '../../domain/policies/cursor-pagination.policy';
 import { CreateMessageData, IMessageRepository } from '../../domain/ports/message.repository.port';
 import { normalizeUuid } from '../../domain/value-objects/uuid.vo';
@@ -59,11 +59,13 @@ export class PrismaMessageRepository implements IMessageRepository {
   }
 
   async create(data: CreateMessageData): Promise<MessageRecord> {
+    const senderType = data.senderType ?? (data.senderId ? 'USER' : 'AI_COMPANION');
     const row = await this.prisma.message.create({
       data: {
         id: normalizeUuid(data.id),
         conversationId: normalizeUuid(data.conversationId),
-        senderId: normalizeUuid(data.senderId),
+        senderId: data.senderId ? normalizeUuid(data.senderId) : null,
+        senderType,
         body: data.body,
         createdAt: data.createdAt,
       },
@@ -86,13 +88,17 @@ export class PrismaMessageRepository implements IMessageRepository {
     const result = await this.prisma.message.updateMany({
       where: {
         conversationId,
-        senderId: { not: readerId },
+        OR: [{ senderId: null }, { senderId: { not: readerId } }],
         readAt: null,
-        OR: [
-          { createdAt: { lt: upToCreatedAt } },
+        AND: [
           {
-            createdAt: upToCreatedAt,
-            id: { lte: upToMessageId },
+            OR: [
+              { createdAt: { lt: upToCreatedAt } },
+              {
+                createdAt: upToCreatedAt,
+                id: { lte: upToMessageId },
+              },
+            ],
           },
         ],
       },
@@ -107,7 +113,8 @@ export class PrismaMessageRepository implements IMessageRepository {
   private toMessageRecord(row: {
     id: string;
     conversationId: string;
-    senderId: string;
+    senderId: string | null;
+    senderType?: MessageSenderType;
     body: string;
     readAt: Date | null;
     createdAt: Date;
@@ -116,6 +123,7 @@ export class PrismaMessageRepository implements IMessageRepository {
       id: row.id,
       conversationId: row.conversationId,
       senderId: row.senderId,
+      senderType: row.senderType ?? (row.senderId ? 'USER' : 'AI_COMPANION'),
       body: row.body,
       readAt: row.readAt,
       createdAt: row.createdAt,

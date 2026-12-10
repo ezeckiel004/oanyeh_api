@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
@@ -18,23 +19,31 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { UnauthorizedDomainError } from '../../../../shared/domain/domain-error';
+import {
+  ForbiddenDomainError,
+  UnauthorizedDomainError,
+} from '../../../../shared/domain/domain-error';
 import { CurrentUser } from '../../../../shared/infrastructure/auth/current-user.decorator';
 import { AuthenticatedUser } from '../../../../shared/infrastructure/auth/jwt-payload.type';
 import { ListConversationsUseCase } from '../../application/use-cases/list-conversations.use-case';
 import { ListMessagesUseCase } from '../../application/use-cases/list-messages.use-case';
 import { MarkMessagesReadUseCase } from '../../application/use-cases/mark-messages-read.use-case';
 import { SendMessageUseCase } from '../../application/use-cases/send-message.use-case';
+import { ToggleAiCompanionUseCase } from '../../application/use-cases/toggle-ai-companion.use-case';
+import { TriggerAiChatPromptUseCase } from '../../application/use-cases/trigger-ai-chat-prompt.use-case';
 import {
   ListConversationsQueryDto,
   ListMessagesQueryDto,
   MarkReadRequestDto,
   SendMessageRequestDto,
+  ToggleAiCompanionRequestDto,
+  TriggerAiPromptRequestDto,
 } from '../dtos/chat.request.dto';
 import {
   ConversationListResponseDto,
   MessageCursorResponseDto,
   MessageViewDto,
+  ToggleAiCompanionResponseDto,
 } from '../dtos/chat.response.dto';
 
 const conversationUuidPipe = new ParseUUIDPipe({
@@ -52,6 +61,8 @@ export class ChatController {
     private readonly listMessagesUseCase: ListMessagesUseCase,
     private readonly sendMessageUseCase: SendMessageUseCase,
     private readonly markMessagesReadUseCase: MarkMessagesReadUseCase,
+    private readonly triggerAiChatPromptUseCase?: TriggerAiChatPromptUseCase,
+    private readonly toggleAiCompanionUseCase?: ToggleAiCompanionUseCase,
   ) {}
 
   @Get()
@@ -126,10 +137,64 @@ export class ChatController {
       messageId: created.messageId,
       conversationId: created.conversationId,
       senderId: created.senderId,
+      senderType: created.senderType,
       body: created.body,
       readAt: created.readAt,
       createdAt: created.createdAt,
     };
+  }
+
+  @Post(':conversationId/ai-prompt')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    operationId: 'chat_triggerAiPrompt',
+    summary: 'Demande une intervention au compagnon IA Oanyeh dans la conversation',
+  })
+  @ApiCreatedResponse({ type: MessageViewDto })
+  async triggerAiPrompt(
+    @CurrentUser() user: AuthenticatedUser | undefined,
+    @Param('conversationId', conversationUuidPipe) conversationId: string,
+    @Body() body: TriggerAiPromptRequestDto,
+  ): Promise<MessageViewDto> {
+    if (!user) {
+      throw new UnauthorizedDomainError('UNAUTHORIZED', 'Authentification requise.');
+    }
+    if (!this.triggerAiChatPromptUseCase) {
+      throw new ForbiddenDomainError('AI_COMPANION_UNAVAILABLE', 'Compagnon IA indisponible.');
+    }
+
+    return this.triggerAiChatPromptUseCase.execute({
+      userId: user.userId,
+      conversationId,
+      promptKind: body.promptKind,
+      userPrompt: body.userPrompt ?? null,
+    });
+  }
+
+  @Patch(':conversationId/ai-companion')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'chat_toggleAiCompanion',
+    summary: 'Active ou met en pause le compagnon IA Oanyeh pour cette conversation',
+  })
+  @ApiOkResponse({ type: ToggleAiCompanionResponseDto })
+  async toggleAiCompanion(
+    @CurrentUser() user: AuthenticatedUser | undefined,
+    @Param('conversationId', conversationUuidPipe) conversationId: string,
+    @Body() body: ToggleAiCompanionRequestDto,
+  ): Promise<ToggleAiCompanionResponseDto> {
+    if (!user) {
+      throw new UnauthorizedDomainError('UNAUTHORIZED', 'Authentification requise.');
+    }
+    if (!this.toggleAiCompanionUseCase) {
+      throw new ForbiddenDomainError('AI_COMPANION_UNAVAILABLE', 'Compagnon IA indisponible.');
+    }
+
+    return this.toggleAiCompanionUseCase.execute({
+      userId: user.userId,
+      conversationId,
+      enabled: body.enabled,
+    });
   }
 
   @Post(':conversationId/read')

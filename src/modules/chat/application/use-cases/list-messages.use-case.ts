@@ -22,7 +22,7 @@ export class ListMessagesUseCase {
         : undefined;
 
     const accessContext = await this.conversationRepo.findAccessContext(conversationId);
-    ConversationAccessPolicy.assertCanRead(accessContext, userId);
+    const authorized = ConversationAccessPolicy.assertCanRead(accessContext, userId);
 
     const fetched = await this.messageRepo.findPageByCursor(
       conversationId,
@@ -33,6 +33,7 @@ export class ListMessagesUseCase {
 
     return {
       items: page.items.map((msg) => ChatMapper.toMessageView(msg)),
+      aiCompanionEnabled: authorized.conversation.aiCompanionEnabled ?? true,
       nextCursor: page.meta.nextCursor,
       hasMore: page.meta.hasMore,
     };

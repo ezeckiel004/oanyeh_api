@@ -71,6 +71,7 @@ describe('Answers Use Cases (Unit)', () => {
         journeyCompleted: false,
         summaryId: null,
         revealedAt: null,
+        nextTierAvailableAt: null,
       };
 
       const unitOfWork: IAnswersUnitOfWork = {
@@ -148,6 +149,7 @@ describe('Answers Use Cases (Unit)', () => {
         justRevealed: false,
         nextTierUnlocked: false,
         unlockedTierNumber: null,
+        nextTierAvailableAt: null,
       });
       expect('partnerAnswer' in res).toBe(false);
     });
@@ -176,6 +178,7 @@ describe('Answers Use Cases (Unit)', () => {
         journeyCompleted: false,
         summaryId: 'sum-2',
         revealedAt: FIXED_NOW,
+        nextTierAvailableAt: null,
       };
 
       const unitOfWork: IAnswersUnitOfWork = {
@@ -258,6 +261,7 @@ describe('Answers Use Cases (Unit)', () => {
           journeyCompleted: true,
           summaryId: null,
           revealedAt: null,
+          nextTierAvailableAt: null,
         } satisfies SubmitAnswerTxOutcome),
       };
       const summaryJobProducer: ISummaryJobProducer = {
@@ -280,7 +284,7 @@ describe('Answers Use Cases (Unit)', () => {
         useCase.execute({
           userId: USER_B,
           journeyId: JOURNEY_ID,
-          tierNumber: 6,
+          tierNumber: 31,
           journeyQuestionId: QUESTION_ID,
         }),
       ).rejects.toThrow(InvalidAnswerTierNumberError);

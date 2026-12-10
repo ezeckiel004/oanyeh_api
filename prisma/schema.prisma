@@ -11,7 +11,7 @@
 //    - ALTER TABLE "match_decisions" ADD CONSTRAINT "chk_decisions_not_self" CHECK ("from_user_id" <> "to_user_id");
 //    - ALTER TABLE "user_profiles" ADD CONSTRAINT "chk_profile_age_range" CHECK ("age_range_min" >= 18 AND "age_range_max" >= "age_range_min");
 //    - ALTER TABLE "user_profiles" ADD CONSTRAINT "chk_profile_search_radius" CHECK ("search_radius_km" IS NULL OR ("search_radius_km" BETWEEN 5 AND 500));
-//    - ALTER TABLE "journey_tier_progress" ADD CONSTRAINT "chk_tier_number_range" CHECK ("tier_number" BETWEEN 1 AND 5);
+//    - ALTER TABLE "journey_tier_progress" ADD CONSTRAINT "chk_tier_number_range" CHECK ("tier_number" BETWEEN 1 AND 30);
 //    - ALTER TABLE "journey_tier_progress" ADD CONSTRAINT "chk_tier_questions_min_5" CHECK ("questions_count" >= 5);
 // 3. Production : `npx prisma migrate deploy` uniquement (jamais `db push`), précédé d'un backup.
 // 4. Rétention & RGPD (R4) : la suppression de compte (B8) purge les tokens/codes/suggestions,
@@ -99,6 +99,13 @@ enum QuestionCategory {
   RELATIONSHIP_VISION
   FAITH_AND_MEANING
   FUTURE_PLANS
+  HUMOR_AND_FUN
+  SCENARIOS_AND_DILEMMAS
+}
+
+enum MessageSenderType {
+  USER
+  AI_COMPANION
 }
 
 enum QuestionType {
@@ -371,19 +378,22 @@ model Match {
 // ----------------------------------------------------------------------------
 
 model Question {
-  id           String           @id @default(uuid()) @db.Uuid
-  code         String           @unique @db.VarChar(64)
-  tierNumber   Int              @map("tier_number")
-  category     QuestionCategory
-  questionType QuestionType     @map("question_type")
-  status       QuestionStatus   @default(DRAFT)
-  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id            String           @id @default(uuid()) @db.Uuid
+  code          String           @unique @db.VarChar(64)
+  tierNumber    Int              @map("tier_number")
+  category      QuestionCategory
+  questionType  QuestionType     @map("question_type")
+  status        QuestionStatus   @default(DRAFT)
+  isAiGenerated Boolean          @default(false) @map("is_ai_generated")
+  duoJourneyId  String?          @map("duo_journey_id") @db.Uuid
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   variants         QuestionVariant[]
   journeyQuestions JourneyQuestion[]
 
   @@index([tierNumber, status])
+  @@index([tierNumber, status, duoJourneyId])
   @@map("questions")
 }
 
@@ -424,7 +434,7 @@ model DuoJourney {
   faithMode         FaithPreference @map("faith_mode")
   status            JourneyStatus   @default(ACTIVE)
   currentTierNumber Int             @default(1) @map("current_tier_number")
-  totalTiers        Int             @default(5) @map("total_tiers")
+  totalTiers        Int             @default(30) @map("total_tiers")
   startedAt         DateTime        @default(now()) @map("started_at") @db.Timestamptz(6)
   completedAt       DateTime?       @map("completed_at") @db.Timestamptz(6)
   updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -446,7 +456,8 @@ model JourneyTierProgress {
   journeyId      String     @map("journey_id") @db.Uuid
   tierNumber     Int        @map("tier_number")
   status         TierStatus @default(LOCKED)
-  questionsCount Int        @default(5) @map("questions_count")
+  questionsCount Int        @default(10) @map("questions_count")
+  isAiGenerated  Boolean    @default(false) @map("is_ai_generated")
   unlockedAt     DateTime?  @map("unlocked_at") @db.Timestamptz(6)
   completedAt    DateTime?  @map("completed_at") @db.Timestamptz(6)
 
@@ -534,13 +545,15 @@ model TierSummary {
 // ----------------------------------------------------------------------------
 
 model Conversation {
-  id             String    @id @default(uuid()) @db.Uuid
-  matchId        String    @unique @map("match_id") @db.Uuid
-  participantAId String    @map("participant_a_id") @db.Uuid
-  participantBId String    @map("participant_b_id") @db.Uuid
-  isReadOnly     Boolean   @default(false) @map("is_read_only")
-  lastMessageAt  DateTime? @map("last_message_at") @db.Timestamptz(6)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                 String    @id @default(uuid()) @db.Uuid
+  matchId            String    @unique @map("match_id") @db.Uuid
+  participantAId     String    @map("participant_a_id") @db.Uuid
+  participantBId     String    @map("participant_b_id") @db.Uuid
+  isReadOnly         Boolean   @default(false) @map("is_read_only")
+  aiCompanionEnabled Boolean   @default(true) @map("ai_companion_enabled")
+  lastAiMessageAt    DateTime? @map("last_ai_message_at") @db.Timestamptz(6)
+  lastMessageAt      DateTime? @map("last_message_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   match        Match     @relation(fields: [matchId], references: [id], onDelete: Restrict)
   participantA User      @relation("ConversationParticipantA", fields: [participantAId], references: [id], onDelete: Restrict)
@@ -553,15 +566,16 @@ model Conversation {
 }
 
 model Message {
-  id             String    @id @default(uuid()) @db.Uuid
-  conversationId String    @map("conversation_id") @db.Uuid
-  senderId       String    @map("sender_id") @db.Uuid
-  body           String    @db.VarChar(2000)
-  readAt         DateTime? @map("read_at") @db.Timestamptz(6)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  id             String            @id @default(uuid()) @db.Uuid
+  conversationId String            @map("conversation_id") @db.Uuid
+  senderId       String?           @map("sender_id") @db.Uuid
+  senderType     MessageSenderType @default(USER) @map("sender_type")
+  body           String            @db.VarChar(2000)
+  readAt         DateTime?         @map("read_at") @db.Timestamptz(6)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  sender       User         @relation(fields: [senderId], references: [id], onDelete: Restrict)
+  sender       User?        @relation(fields: [senderId], references: [id], onDelete: Restrict)
 
   @@index([conversationId, createdAt(sort: Desc), id(sort: Desc)])
   @@map("messages")

@@ -86,6 +86,8 @@ export interface MockQuestionRecord {
   category: QuestionCategory;
   questionType: QuestionType;
   status: QuestionStatus;
+  isAiGenerated?: boolean;
+  duoJourneyId?: string | null;
   variants: MockQuestionVariantRecord[];
 }
 
@@ -165,19 +167,23 @@ export class InMemoryJourneyPrismaMock {
     this.tierSummaries.clear();
   }
 
-  seedPublishedQuestions(tiers: readonly number[] = [1, 2, 3, 4, 5], perTier = 5): void {
+  seedPublishedQuestions(tiers: readonly number[] = [1, 2, 3, 4, 5], perTier = 10): void {
     for (const tier of tiers) {
       for (let i = 1; i <= perTier; i += 1) {
-        const questionId = `aaaaaaaa-000${tier}-4000-8000-00000000000${i}`;
-        const withFaithId = `bbbbbbbb-000${tier}-4000-8000-00000000000${i}`;
-        const withoutFaithId = `cccccccc-000${tier}-4000-8000-00000000000${i}`;
+        const tierHex = String(tier).padStart(4, '0');
+        const idxHex = String(i).padStart(12, '0');
+        const questionId = `aaaaaaaa-${tierHex}-4000-8000-${idxHex}`;
+        const withFaithId = `bbbbbbbb-${tierHex}-4000-8000-${idxHex}`;
+        const withoutFaithId = `cccccccc-${tierHex}-4000-8000-${idxHex}`;
         this.questions.set(questionId, {
           id: questionId,
-          code: `T${tier}_Q0${i}`,
+          code: `T${tier}_Q${String(i).padStart(2, '0')}`,
           tierNumber: tier,
           category: 'VALUES',
           questionType: 'CHOICE_WITH_NOTE',
           status: 'PUBLISHED',
+          isAiGenerated: false,
+          duoJourneyId: null,
           variants: [
             {
               id: withFaithId,
@@ -273,6 +279,20 @@ export class InMemoryJourneyPrismaMock {
     },
   };
 
+  readonly userConsent = {
+    findMany: async (args: {
+      where: { userId?: { in: string[] }; consentType?: ConsentType; revokedAt?: null };
+    }) => {
+      const ids = args.where.userId?.in ? new Set(args.where.userId.in) : null;
+      return this.consents.filter(
+        (c) =>
+          (!ids || ids.has(c.userId)) &&
+          (!args.where.consentType || c.consentType === args.where.consentType) &&
+          (args.where.revokedAt === undefined || c.revokedAt === args.where.revokedAt),
+      );
+    },
+  };
+
   readonly match = {
     findUnique: async (args: { where: { id: string } }) => {
       return this.matches.get(args.where.id) ?? null;
@@ -280,10 +300,25 @@ export class InMemoryJourneyPrismaMock {
   };
 
   readonly question = {
-    findMany: async (args: { where: { status: QuestionStatus; tierNumber: { in: number[] } } }) => {
-      const tierSet = new Set(args.where.tierNumber.in);
+    findMany: async (args: {
+      where: {
+        status?: QuestionStatus;
+        duoJourneyId?: string | null;
+        tierNumber: number | { in: number[] };
+      };
+    }) => {
+      const tierSet =
+        typeof args.where.tierNumber === 'number'
+          ? new Set([args.where.tierNumber])
+          : new Set(args.where.tierNumber.in);
       return Array.from(this.questions.values())
-        .filter((q) => q.status === args.where.status && tierSet.has(q.tierNumber))
+        .filter((q) => {
+          if (args.where.status && q.status !== args.where.status) return false;
+          if (args.where.duoJourneyId !== undefined && (q.duoJourneyId ?? null) !== args.where.duoJourneyId) {
+            return false;
+          }
+          return tierSet.has(q.tierNumber);
+        })
         .sort((a, b) => a.tierNumber - b.tierNumber || a.code.localeCompare(b.code));
     },
   };
@@ -405,11 +440,51 @@ export class InMemoryJourneyPrismaMock {
     },
   };
 
+  readonly journeyQuestion = {
+    count: async (args: { where: { tierProgressId: string } }) => {
+      return Array.from(this.journeyQuestions.values()).filter(
+        (jq) => jq.tierProgressId === args.where.tierProgressId,
+      ).length;
+    },
+    findMany: async (args: { where?: { tierProgress?: { journeyId?: string } } }) => {
+      const journeyId = args.where?.tierProgress?.journeyId;
+      return Array.from(this.journeyQuestions.values())
+        .filter((jq) => {
+          if (!journeyId) return true;
+          const tier = this.tierProgresses.get(jq.tierProgressId);
+          return tier?.journeyId === journeyId;
+        })
+        .map((jq) => ({
+          ...jq,
+          question: this.questions.get(jq.questionId)!,
+        }));
+    },
+  };
+
   readonly journeyTierProgress = {
-    findMany: async (args: { where: { journeyId: string } }) => {
+    findMany: async (args: {
+      where: { journeyId: string; status?: TierStatus; tierNumber?: { lt: number } };
+    }) => {
       return Array.from(this.tierProgresses.values())
-        .filter((t) => t.journeyId === args.where.journeyId)
-        .sort((a, b) => a.tierNumber - b.tierNumber);
+        .filter((t) => {
+          if (t.journeyId !== args.where.journeyId) return false;
+          if (args.where.status && t.status !== args.where.status) return false;
+          if (args.where.tierNumber && t.tierNumber >= args.where.tierNumber.lt) return false;
+          return true;
+        })
+        .sort((a, b) => a.tierNumber - b.tierNumber)
+        .map((t) => ({
+          ...t,
+          summary: Array.from(this.tierSummaries.values()).find((s) => s.tierProgressId === t.id) ?? null,
+          questions: Array.from(this.journeyQuestions.values())
+            .filter((jq) => jq.tierProgressId === t.id)
+            .sort((a, b) => a.orderIndex - b.orderIndex)
+            .map((jq) => ({
+              ...jq,
+              question: this.questions.get(jq.questionId)!,
+              answers: this.journeyAnswers.filter((a) => a.journeyQuestionId === jq.id),
+            })),
+        }));
     },
 
     findUnique: async (args: {
@@ -436,6 +511,7 @@ export class InMemoryJourneyPrismaMock {
 
       return {
         ...tier,
+        _count: { questions: questions.length },
         summary: summary ? { status: summary.status } : null,
         questions,
       };

@@ -8,6 +8,10 @@ import {
 } from '../../domain/entities/journey-types';
 import { JourneyFaithModePolicy } from '../../domain/policies/journey-faith-mode.policy';
 import {
+  DailyTierLimitPolicy,
+  JourneyChapterPolicy,
+} from '../../domain/policies/journey-chapter.policy';
+import {
   AnswerPublicOutput,
   JourneyDetailOutput,
   JourneyListItemOutput,
@@ -97,12 +101,17 @@ export class JourneyViewMapper {
       counts.map((c) => [c.tierNumber, c]),
     );
 
+    const dailyStatus = DailyTierLimitPolicy.computeDailyStatus(tiers, nowUtc);
     const tierBadges: JourneyTierSummaryBadgeOutput[] = [...tiers]
       .sort((a, b) => a.tierNumber - b.tierNumber)
       .map((tier) => {
         const tierCounts = countsByTier.get(tier.tierNumber);
+        const chapter = JourneyChapterPolicy.getChapterForTier(tier.tierNumber);
         return {
           tierNumber: tier.tierNumber,
+          chapterNumber: chapter.chapterNumber,
+          chapterTitle: chapter.chapterTitle,
+          isAiGenerated: tier.isAiGenerated ?? false,
           status: tier.status,
           questionsCount: tier.questionsCount,
           myAnsweredCount: tierCounts?.myAnsweredCount ?? 0,
@@ -121,6 +130,12 @@ export class JourneyViewMapper {
       status: journey.status,
       currentTierNumber: journey.currentTierNumber,
       totalTiers: journey.totalTiers,
+      dailyTiersCompletedCount: dailyStatus.dailyTiersCompletedCount,
+      dailyTierLimit: dailyStatus.dailyTierLimit,
+      dailyLimitReached: dailyStatus.dailyLimitReached,
+      nextTierAvailableAt: dailyStatus.nextTierAvailableAt
+        ? dailyStatus.nextTierAvailableAt.toISOString()
+        : null,
       partner: JourneyViewMapper.toPartnerSummary(caller, partner, partnerId, nowUtc),
       tiers: tierBadges,
       startedAt: journey.startedAt.toISOString(),
@@ -183,10 +198,14 @@ export class JourneyViewMapper {
         };
       });
 
+    const chapter = JourneyChapterPolicy.getChapterForTier(tier.tierNumber);
     return {
       journeyId: data.journey.id,
       tierNumber: tier.tierNumber,
       totalTiers: data.journey.totalTiers,
+      chapterNumber: chapter.chapterNumber,
+      chapterTitle: chapter.chapterTitle,
+      isAiGenerated: tier.isAiGenerated ?? false,
       status: tier.status,
       isRevealed: tier.status === 'COMPLETED',
       myAnsweredCount: data.viewerAnswers.length,

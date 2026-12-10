@@ -39,6 +39,23 @@ export class SocketIoRealtimePublisherAdapter
       .emit('chat.message_created', payload);
   }
 
+  emitAiMessageCreated(
+    participantAId: string,
+    participantBId: string,
+    payload: MessageCreatedWsPayload,
+  ): void {
+    if (!this.namespace) {
+      return;
+    }
+
+    const conversationRoom = `conversation:${payload.conversationId}`;
+    this.namespace.to(conversationRoom).emit('chat.message_created', payload);
+    this.namespace
+      .to([`user:${participantAId}`, `user:${participantBId}`])
+      .except(conversationRoom)
+      .emit('chat.message_created', payload);
+  }
+
   emitMessagesRead(payload: MessagesReadWsPayload): void {
     if (!this.namespace) {
       return;

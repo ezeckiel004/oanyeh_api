@@ -30,7 +30,7 @@ export class SubmitAnswerResponseDto {
   @ApiProperty({ type: AnswerPublicViewDto })
   myAnswer!: AnswerPublicViewDto;
 
-  @ApiProperty({ minimum: 1, maximum: 5 })
+  @ApiProperty({ minimum: 1, maximum: 30 })
   tierNumber!: number;
 
   @ApiProperty({ enum: TIER_STATUSES })
@@ -50,6 +50,9 @@ export class SubmitAnswerResponseDto {
 
   @ApiPropertyOptional({ type: Number, nullable: true })
   unlockedTierNumber!: number | null;
+
+  @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true })
+  nextTierAvailableAt!: string | null;
 }
 
 export class RevealedQuestionAnswerPairDto {
@@ -76,7 +79,7 @@ export class TierRevelationResponseDto {
   @ApiProperty({ format: 'uuid' })
   journeyId!: string;
 
-  @ApiProperty({ minimum: 1, maximum: 5 })
+  @ApiProperty({ minimum: 1, maximum: 30 })
   tierNumber!: number;
 
   @ApiProperty()
@@ -90,6 +93,9 @@ export class TierRevelationResponseDto {
 
   @ApiPropertyOptional({ type: Number, nullable: true })
   nextTierNumber!: number | null;
+
+  @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true })
+  nextTierAvailableAt!: string | null;
 
   @ApiProperty({ type: [RevealedQuestionAnswerPairDto] })
   items!: RevealedQuestionAnswerPairDto[];

@@ -1,10 +1,11 @@
-import { MessageRecord } from '../entities/chat-types';
+import { MessageRecord, MessageSenderType } from '../entities/chat-types';
 import { CursorPosition } from '../policies/cursor-pagination.policy';
 
 export interface CreateMessageData {
   id: string;
   conversationId: string;
-  senderId: string;
+  senderId: string | null;
+  senderType?: MessageSenderType;
   body: string;
   createdAt: Date;
 }

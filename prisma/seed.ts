@@ -1063,6 +1063,543 @@ const QUESTIONS: SeedQuestion[] = [
       options: [],
     },
   },
+
+  // ======================== COMPLÉMENT PALIERS 1..5 (10 QUESTIONS/PALIER + HUMOUR & SCÉNARIOS) ========================
+  // --- PALIER 1 (06..10) ---
+  {
+    code: 'T1_HUMOR_SUPERPOWER_06',
+    tierNumber: 1,
+    category: QuestionCategory.HUMOR_AND_FUN,
+    questionType: QuestionType.CHOICE_WITH_NOTE,
+    withFaith: {
+      promptText: 'Si vous pouviez recevoir un super-pouvoir complètement inutile au quotidien, lequel choisiriez-vous ?',
+      helperText: 'Précisez comment vous l’utiliseriez avec humour.',
+      options: [
+        { optionKey: 'NEVER_BURNT_TOAST', label: 'Ne jamais rater une cuisson ni brûler un plat', orderIndex: 1 },
+        { optionKey: 'ANIMAL_SUBTITLES', label: 'Comprendre ce que pensent vraiment les animaux de compagnie', orderIndex: 2 },
+        { optionKey: 'FIND_LOST_KEYS', label: 'Retrouver instantanément tout objet égaré', orderIndex: 3 },
+        { optionKey: 'PERFECT_WEATHER', label: 'Avoir toujours un rayon de soleil pile au-dessus de soi', orderIndex: 4 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Si vous pouviez choisir un super-pouvoir complètement inutile mais drôle, lequel serait-ce ?',
+      helperText: 'Précisez comment vous l’utiliseriez avec humour.',
+      options: [
+        { optionKey: 'NEVER_BURNT_TOAST', label: 'Ne jamais rater une cuisson ni brûler un plat', orderIndex: 1 },
+        { optionKey: 'ANIMAL_SUBTITLES', label: 'Comprendre ce que pensent vraiment les animaux de compagnie', orderIndex: 2 },
+        { optionKey: 'FIND_LOST_KEYS', label: 'Retrouver instantanément tout objet égaré', orderIndex: 3 },
+        { optionKey: 'PERFECT_WEATHER', label: 'Avoir toujours un rayon de soleil pile au-dessus de soi', orderIndex: 4 },
+      ],
+    },
+  },
+  {
+    code: 'T1_HUMOR_HABIT_07',
+    tierNumber: 1,
+    category: QuestionCategory.HUMOR_AND_FUN,
+    questionType: QuestionType.SINGLE_CHOICE,
+    withFaith: {
+      promptText: 'Quel petit travers amusant vos proches vous taquinent-ils souvent de faire ?',
+      options: [
+        { optionKey: 'FIVE_MORE_MINUTES', label: 'Dire « j’arrive dans 5 minutes » un peu trop optimiste', orderIndex: 1 },
+        { optionKey: 'OPEN_TABS', label: 'Ouvrir 40 onglets ou noter mille idées partout', orderIndex: 2 },
+        { optionKey: 'VOICE_NOTES', label: 'Envoyer des vocaux qui ressemblent à des podcasts', orderIndex: 3 },
+        { optionKey: 'SNACK_RAIDER', label: 'Goûter discrètement ce qui est sur la table avant le repas', orderIndex: 4 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Quel petit travers amusant vos proches vous taquinent-ils souvent de faire ?',
+      options: [
+        { optionKey: 'FIVE_MORE_MINUTES', label: 'Dire « j’arrive dans 5 minutes » un peu trop optimiste', orderIndex: 1 },
+        { optionKey: 'OPEN_TABS', label: 'Ouvrir 40 onglets ou noter mille idées partout', orderIndex: 2 },
+        { optionKey: 'VOICE_NOTES', label: 'Envoyer des vocaux qui ressemblent à des podcasts', orderIndex: 3 },
+        { optionKey: 'SNACK_RAIDER', label: 'Goûter discrètement ce qui est sur la table avant le repas', orderIndex: 4 },
+      ],
+    },
+  },
+  {
+    code: 'T1_SCENARIO_LOST_PHONE_08',
+    tierNumber: 1,
+    category: QuestionCategory.SCENARIOS_AND_DILEMMAS,
+    questionType: QuestionType.SINGLE_CHOICE,
+    withFaith: {
+      promptText: 'Scénario express : on vous retire votre téléphone pendant tout un week-end surprise, votre premier réflexe ?',
+      options: [
+        { optionKey: 'RELIEF_FREEDOM', label: 'Un immense soulagement, enfin déconnecté(e) !', orderIndex: 1 },
+        { optionKey: 'WALK_EXPLORE', label: 'Je sors marcher, parler aux gens et observer autour', orderIndex: 2 },
+        { optionKey: 'BOARD_GAMES_BOOKS', label: 'Je me plonge dans un livre ou des jeux de société', orderIndex: 3 },
+        { optionKey: 'MILD_PANIC', label: 'J’avoue : 2 heures d’angoisse puis je m’y fais', orderIndex: 4 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Scénario express : on vous retire votre téléphone pendant tout un week-end surprise, votre premier réflexe ?',
+      options: [
+        { optionKey: 'RELIEF_FREEDOM', label: 'Un immense soulagement, enfin déconnecté(e) !', orderIndex: 1 },
+        { optionKey: 'WALK_EXPLORE', label: 'Je sors marcher, parler aux gens et observer autour', orderIndex: 2 },
+        { optionKey: 'BOARD_GAMES_BOOKS', label: 'Je me plonge dans un livre ou des jeux de société', orderIndex: 3 },
+        { optionKey: 'MILD_PANIC', label: 'J’avoue : 2 heures d’angoisse puis je m’y fais', orderIndex: 4 },
+      ],
+    },
+  },
+  {
+    code: 'T1_FUTURE_BUCKET_LIST_09',
+    tierNumber: 1,
+    category: QuestionCategory.FUTURE_PLANS,
+    questionType: QuestionType.CHOICE_WITH_NOTE,
+    withFaith: {
+      promptText: 'Parmi ces expériences à vivre ensemble dans les prochains mois, laquelle vous tente le plus ?',
+      helperText: 'Ajoutez une idée précise si vous en avez déjà une en tête !',
+      options: [
+        { optionKey: 'COOK_CHALLENGE', label: 'Cuisiner un plat totalement nouveau sans recette exacte', orderIndex: 1 },
+        { optionKey: 'SUNRISE_HIKE', label: 'Partir tôt voir un lever de soleil ou un point de vue', orderIndex: 2 },
+        { optionKey: 'ROADTRIP_MUSIC', label: 'Un mini road-trip avec une playlist partagée', orderIndex: 3 },
+        { optionKey: 'COMEDY_NIGHT', label: 'Une soirée théâtre, concert ou stand-up pour rire', orderIndex: 4 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Parmi ces expériences à vivre ensemble dans les prochains mois, laquelle vous tente le plus ?',
+      helperText: 'Ajoutez une idée précise si vous en avez déjà une en tête !',
+      options: [
+        { optionKey: 'COOK_CHALLENGE', label: 'Cuisiner un plat totalement nouveau sans recette exacte', orderIndex: 1 },
+        { optionKey: 'SUNRISE_HIKE', label: 'Partir tôt voir un lever de soleil ou un point de vue', orderIndex: 2 },
+        { optionKey: 'ROADTRIP_MUSIC', label: 'Un mini road-trip avec une playlist partagée', orderIndex: 3 },
+        { optionKey: 'COMEDY_NIGHT', label: 'Une soirée théâtre, concert ou stand-up pour rire', orderIndex: 4 },
+      ],
+    },
+  },
+  {
+    code: 'T1_HUMOR_ANECDOTE_10',
+    tierNumber: 1,
+    category: QuestionCategory.HUMOR_AND_FUN,
+    questionType: QuestionType.OPEN_TEXT,
+    withFaith: {
+      promptText: 'Racontez en deux phrases un fou rire mémorable ou une petite anecdote improbable sur vous !',
+      helperText: 'Plus c’est authentique et spontané, mieux c’est.',
+      options: [],
+    },
+    withoutFaith: {
+      promptText: 'Racontez en deux phrases un fou rire mémorable ou une petite anecdote improbable sur vous !',
+      helperText: 'Plus c’est authentique et spontané, mieux c’est.',
+      options: [],
+    },
+  },
+
+  // --- PALIER 2 (06..10) ---
+  {
+    code: 'T2_HUMOR_APOLOGY_06',
+    tierNumber: 2,
+    category: QuestionCategory.HUMOR_AND_FUN,
+    questionType: QuestionType.SINGLE_CHOICE,
+    withFaith: {
+      promptText: 'Après un petit malentendu, quelle façon de détendre l’atmosphère vous fait sourire à coup sûr ?',
+      options: [
+        { optionKey: 'FUNNY_MEME', label: 'Un message auto-dérisoire bien placé', orderIndex: 1 },
+        { optionKey: 'SURPRISE_TREAT', label: 'Un thé, café ou gourmandise apporté sans un mot', orderIndex: 2 },
+        { optionKey: 'DIRECT_HUG', label: 'Un regard sincère et un grand sourire complice', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Après un petit malentendu, quelle façon de détendre l’atmosphère vous fait sourire à coup sûr ?',
+      options: [
+        { optionKey: 'FUNNY_MEME', label: 'Un message auto-dérisoire bien placé', orderIndex: 1 },
+        { optionKey: 'SURPRISE_TREAT', label: 'Un thé, café ou gourmandise apporté sans un mot', orderIndex: 2 },
+        { optionKey: 'DIRECT_HUG', label: 'Un regard sincère et un grand sourire complice', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T2_SCENARIO_FLIGHT_DELAY_07',
+    tierNumber: 2,
+    category: QuestionCategory.SCENARIOS_AND_DILEMMAS,
+    questionType: QuestionType.CHOICE_WITH_NOTE,
+    withFaith: {
+      promptText: 'Votre train ou vol a 4 heures de retard imprévu : comment transformez-vous ce moment à deux ?',
+      options: [
+        { optionKey: 'DEEP_TALK', label: 'On lance un jeu de questions improbables pour discuter', orderIndex: 1 },
+        { optionKey: 'PEOPLE_WATCH', label: 'On invente des histoires sur les gens autour (avec gentillesse)', orderIndex: 2 },
+        { optionKey: 'PLAN_B_ORGANIZE', label: 'On réorganise calmement la suite comme une vraie équipe', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Votre train ou vol a 4 heures de retard imprévu : comment transformez-vous ce moment à deux ?',
+      options: [
+        { optionKey: 'DEEP_TALK', label: 'On lance un jeu de questions improbables pour discuter', orderIndex: 1 },
+        { optionKey: 'PEOPLE_WATCH', label: 'On invente des histoires sur les gens autour (avec gentillesse)', orderIndex: 2 },
+        { optionKey: 'PLAN_B_ORGANIZE', label: 'On réorganise calmement la suite comme une vraie équipe', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T2_COMM_LOVE_LANG_08',
+    tierNumber: 2,
+    category: QuestionCategory.COMMUNICATION,
+    questionType: QuestionType.SINGLE_CHOICE,
+    withFaith: {
+      promptText: 'Dans votre manière naturelle d’encourager quelqu’un, vous passez surtout par :',
+      options: [
+        { optionKey: 'WORDS_OF_AFFIRMATION', label: 'Des mots précis et une vraie présence intérieure', orderIndex: 1 },
+        { optionKey: 'QUALITY_TIME', label: 'Du temps 100 % consacré, téléphone posé', orderIndex: 2 },
+        { optionKey: 'ACTS_OF_SERVICE', label: 'Un coup de main concret qui allège sa journée', orderIndex: 3 },
+        { optionKey: 'THOUGHTFUL_GESTURES', label: 'Une petite attention surprise pensée sur mesure', orderIndex: 4 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Dans votre manière naturelle de montrer votre affection ou amitié, vous passez surtout par :',
+      options: [
+        { optionKey: 'WORDS_OF_AFFIRMATION', label: 'Des mots sincères qui encouragent vraiment', orderIndex: 1 },
+        { optionKey: 'QUALITY_TIME', label: 'Du temps 100 % consacré, téléphone posé', orderIndex: 2 },
+        { optionKey: 'ACTS_OF_SERVICE', label: 'Un coup de main concret qui allège sa journée', orderIndex: 3 },
+        { optionKey: 'THOUGHTFUL_GESTURES', label: 'Une petite attention surprise pensée sur mesure', orderIndex: 4 },
+      ],
+    },
+  },
+  {
+    code: 'T2_DAILY_SPONTANEITY_09',
+    tierNumber: 2,
+    category: QuestionCategory.DAILY_LIFE,
+    questionType: QuestionType.SINGLE_CHOICE,
+    withFaith: {
+      promptText: 'Sur une échelle d’organisation, comment décririez-vous votre rythme ?',
+      options: [
+        { optionKey: 'AGENDA_PRO', label: 'Tout est structuré dans mon calendrier à l’avance', orderIndex: 1 },
+        { optionKey: 'FLEXIBLE_FRAME', label: 'J’ai un cadre clair mais j’adore les improvisations', orderIndex: 2 },
+        { optionKey: 'PURE_INSTINCT', label: 'Je fonctionne surtout à l’inspiration du moment', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Sur une échelle d’organisation, comment décririez-vous votre rythme ?',
+      options: [
+        { optionKey: 'AGENDA_PRO', label: 'Tout est structuré dans mon calendrier à l’avance', orderIndex: 1 },
+        { optionKey: 'FLEXIBLE_FRAME', label: 'J’ai un cadre clair mais j’adore les improvisations', orderIndex: 2 },
+        { optionKey: 'PURE_INSTINCT', label: 'Je fonctionne surtout à l’inspiration du moment', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T2_HUMOR_SONG_10',
+    tierNumber: 2,
+    category: QuestionCategory.HUMOR_AND_FUN,
+    questionType: QuestionType.OPEN_TEXT,
+    withFaith: {
+      promptText: 'Si votre état d’esprit actuel était un titre de film ou une expression drôle, ce serait quoi ?',
+      options: [],
+    },
+    withoutFaith: {
+      promptText: 'Si votre état d’esprit actuel était un titre de film ou une expression drôle, ce serait quoi ?',
+      options: [],
+    },
+  },
+
+  // --- PALIER 3 (06..10) ---
+  {
+    code: 'T3_SCENARIO_DINNER_HOST_06',
+    tierNumber: 3,
+    category: QuestionCategory.SCENARIOS_AND_DILEMMAS,
+    questionType: QuestionType.SINGLE_CHOICE,
+    withFaith: {
+      promptText: 'Vous devez inviter 3 personnalités (historiques ou actuelles) à dîner ensemble : votre priorité de table ?',
+      options: [
+        { optionKey: 'WISDOM_SPIRITUAL', label: 'Des figures de sagesse qui inspirent la paix', orderIndex: 1 },
+        { optionKey: 'HUMOR_STORYTELLERS', label: 'Des conteurs drôles pour une soirée mémorable', orderIndex: 2 },
+        { optionKey: 'BUILDERS_VISIONARIES', label: 'Des bâtisseurs qui ont changé le monde concrètement', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Vous devez inviter 3 personnalités (historiques ou actuelles) à dîner ensemble : votre priorité de table ?',
+      options: [
+        { optionKey: 'WISDOM_THINKERS', label: 'Des penseurs inspirants qui élargissent la vision', orderIndex: 1 },
+        { optionKey: 'HUMOR_STORYTELLERS', label: 'Des conteurs drôles pour une soirée mémorable', orderIndex: 2 },
+        { optionKey: 'BUILDERS_VISIONARIES', label: 'Des bâtisseurs qui ont changé le monde concrètement', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T3_HUMOR_DEBATE_07',
+    tierNumber: 3,
+    category: QuestionCategory.HUMOR_AND_FUN,
+    questionType: QuestionType.SINGLE_CHOICE,
+    withFaith: {
+      promptText: 'Grand débat léger mais décisif : dans la vie, vous êtes plutôt…',
+      options: [
+        { optionKey: 'EARLY_BIRD', label: 'Lève-tôt plein d’énergie dès 7h', orderIndex: 1 },
+        { optionKey: 'NIGHT_OWL', label: 'Oiseau de nuit inspiré après 22h', orderIndex: 2 },
+        { optionKey: 'SOLAR_ADAPTABLE', label: 'Ça dépend de la mission et du café', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Grand débat léger mais décisif : dans la vie, vous êtes plutôt…',
+      options: [
+        { optionKey: 'EARLY_BIRD', label: 'Lève-tôt plein d’énergie dès 7h', orderIndex: 1 },
+        { optionKey: 'NIGHT_OWL', label: 'Oiseau de nuit inspiré après 22h', orderIndex: 2 },
+        { optionKey: 'SOLAR_ADAPTABLE', label: 'Ça dépend du projet et du café', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T3_VALUES_GRATITUDE_08',
+    tierNumber: 3,
+    category: QuestionCategory.VALUES,
+    questionType: QuestionType.CHOICE_WITH_NOTE,
+    withFaith: {
+      promptText: 'Quelle épreuve passée vous a finalement appris quelque chose de précieux sur vous-même ?',
+      options: [
+        { optionKey: 'PATIENCE_FAITH', label: 'Apprendre la patience et la confiance dans l’attente', orderIndex: 1 },
+        { optionKey: 'BOUNDARIES_COURAGE', label: 'Apprendre à dire non et préserver ma paix', orderIndex: 2 },
+        { optionKey: 'RESILIENCE_HUMILITY', label: 'Rebondir avec humilité et gratitude', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Quelle expérience passée vous a finalement appris quelque chose de précieux sur vous-même ?',
+      options: [
+        { optionKey: 'PATIENCE_TRUST', label: 'Apprendre la patience quand tout ne va pas vite', orderIndex: 1 },
+        { optionKey: 'BOUNDARIES_COURAGE', label: 'Apprendre à dire non et préserver mon équilibre', orderIndex: 2 },
+        { optionKey: 'RESILIENCE_HUMILITY', label: 'Rebondir avec humilité et lucidité', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T3_FUTURE_LEGACY_09',
+    tierNumber: 3,
+    category: QuestionCategory.FUTURE_PLANS,
+    questionType: QuestionType.SINGLE_CHOICE,
+    withFaith: {
+      promptText: 'Quelle trace aimeriez-vous laisser autour de vous d’ici 10 ans ?',
+      options: [
+        { optionKey: 'PEACE_HOSPITALITY', label: 'Un foyer ou cercle où chacun se sent accueilli', orderIndex: 1 },
+        { optionKey: 'IMPACT_CREATION', label: 'Avoir bâti un projet utile qui aide beaucoup de monde', orderIndex: 2 },
+        { optionKey: 'QUIET_FAITHFULNESS', label: 'Une fidélité discrète mais solide pour ceux que j’aime', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Quelle trace aimeriez-vous laisser autour de vous d’ici 10 ans ?',
+      options: [
+        { optionKey: 'PEACE_HOSPITALITY', label: 'Un cercle chaleureux où chacun se sent accueilli', orderIndex: 1 },
+        { optionKey: 'IMPACT_CREATION', label: 'Avoir bâti un projet utile qui aide beaucoup de monde', orderIndex: 2 },
+        { optionKey: 'QUIET_LOYALTY', label: 'Une présence fiable et solide pour ceux que j’aime', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T3_SCENARIO_WON_PRIZE_10',
+    tierNumber: 3,
+    category: QuestionCategory.SCENARIOS_AND_DILEMMAS,
+    questionType: QuestionType.OPEN_TEXT,
+    withFaith: {
+      promptText: 'Vous recevez une année sabbatique entièrement financée : qu’en faites-vous concrètement ?',
+      options: [],
+    },
+    withoutFaith: {
+      promptText: 'Vous recevez une année sabbatique entièrement financée : qu’en faites-vous concrètement ?',
+      options: [],
+    },
+  },
+
+  // --- PALIER 4 (06..10) ---
+  {
+    code: 'T4_SCENARIO_ROUTINE_RISK_06',
+    tierNumber: 4,
+    category: QuestionCategory.SCENARIOS_AND_DILEMMAS,
+    questionType: QuestionType.CHOICE_WITH_NOTE,
+    withFaith: {
+      promptText: 'Si la routine s’installe dans une relation, comment aimez-vous raviver la flamme ou la complicité ?',
+      options: [
+        { optionKey: 'NEW_ADVENTURE', label: 'Planifier une escapade ou activité totalement inédite', orderIndex: 1 },
+        { optionKey: 'HEART_TO_HEART', label: 'Organiser une soirée d’écoute sincère sans écrans', orderIndex: 2 },
+        { optionKey: 'PLAYFUL_HUMOR', label: 'Injecter du jeu, des défis drôles et de la légèreté', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Si la routine s’installe dans une relation, comment aimez-vous raviver la complicité ?',
+      options: [
+        { optionKey: 'NEW_ADVENTURE', label: 'Planifier une escapade ou activité totalement inédite', orderIndex: 1 },
+        { optionKey: 'HEART_TO_HEART', label: 'Organiser une soirée d’écoute sincère sans écrans', orderIndex: 2 },
+        { optionKey: 'PLAYFUL_HUMOR', label: 'Injecter du jeu, des défis drôles et de la légèreté', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T4_HUMOR_COOKING_TEAM_07',
+    tierNumber: 4,
+    category: QuestionCategory.HUMOR_AND_FUN,
+    questionType: QuestionType.SINGLE_CHOICE,
+    withFaith: {
+      promptText: 'On monte ensemble un duo en cuisine pour recevoir 8 invités surprise : quel est votre rôle officiel ?',
+      options: [
+        { optionKey: 'HEAD_CHEF', label: 'Chef d’orchestre aux fourneaux (et goûteur en chef)', orderIndex: 1 },
+        { optionKey: 'AMBIANCE_DJ', label: 'Maître de l’ambiance, musique et accueil chaleureux', orderIndex: 2 },
+        { optionKey: 'CLEANUP_NINJA', label: 'Sous-chef ultra efficace qui range en temps réel', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'On monte ensemble un duo en cuisine pour recevoir 8 invités surprise : quel est votre rôle officiel ?',
+      options: [
+        { optionKey: 'HEAD_CHEF', label: 'Chef d’orchestre aux fourneaux (et goûteur en chef)', orderIndex: 1 },
+        { optionKey: 'AMBIANCE_DJ', label: 'Maître de l’ambiance, musique et accueil chaleureux', orderIndex: 2 },
+        { optionKey: 'CLEANUP_NINJA', label: 'Sous-chef ultra efficace qui range en temps réel', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T4_REL_TECH_BALANCE_08',
+    tierNumber: 4,
+    category: QuestionCategory.COMMUNICATION,
+    questionType: QuestionType.SINGLE_CHOICE,
+    withFaith: {
+      promptText: 'Quelle règle saine aimeriez-vous poser concernant les écrans et les réseaux sociaux à deux ?',
+      options: [
+        { optionKey: 'PHONE_FREE_MEALS', label: 'Zéro téléphone pendant les repas et vrais moments', orderIndex: 1 },
+        { optionKey: 'TRANSPARENT_TRUST', label: 'Transparence naturelle sans besoin de surveillance', orderIndex: 2 },
+        { optionKey: 'DIGITAL_SABBATH', label: 'Des demi-journées déconnectées pour respirer', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Quelle règle saine aimeriez-vous poser concernant les écrans et les réseaux sociaux à deux ?',
+      options: [
+        { optionKey: 'PHONE_FREE_MEALS', label: 'Zéro téléphone pendant les repas et vrais moments', orderIndex: 1 },
+        { optionKey: 'TRANSPARENT_TRUST', label: 'Transparence naturelle sans besoin de surveillance', orderIndex: 2 },
+        { optionKey: 'DIGITAL_PAUSE', label: 'Des demi-journées déconnectées pour respirer', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T4_VALUES_FRIENDS_CIRCLE_09',
+    tierNumber: 4,
+    category: QuestionCategory.RELATIONSHIP_VISION,
+    questionType: QuestionType.SINGLE_CHOICE,
+    withFaith: {
+      promptText: 'Quelle place conservent les amis proches une fois qu’on avance dans une relation importante ?',
+      options: [
+        { optionKey: 'MIX_CIRCLES', label: 'On crée de belles soirées pour mêler nos cercles', orderIndex: 1 },
+        { optionKey: 'KEEP_OWN_SPACE', label: 'Chacun garde aussi des moments dédiés avec ses amis', orderIndex: 2 },
+        { optionKey: 'SELECTIVE_CLOSE', label: 'Peu d’amis, mais des liens profonds et durables', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Quelle place conservent les amis proches une fois qu’on avance dans une relation importante ?',
+      options: [
+        { optionKey: 'MIX_CIRCLES', label: 'On crée de belles soirées pour mêler nos cercles', orderIndex: 1 },
+        { optionKey: 'KEEP_OWN_SPACE', label: 'Chacun garde aussi des moments dédiés avec ses amis', orderIndex: 2 },
+        { optionKey: 'SELECTIVE_CLOSE', label: 'Peu d’amis, mais des liens profonds et durables', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T4_FUTURE_GREEN_FLAG_10',
+    tierNumber: 4,
+    category: QuestionCategory.RELATIONSHIP_VISION,
+    questionType: QuestionType.OPEN_TEXT,
+    withFaith: {
+      promptText: 'Quel détail chez quelqu’un est pour vous un « green flag » immédiat qui vous rassure ?',
+      options: [],
+    },
+    withoutFaith: {
+      promptText: 'Quel détail chez quelqu’un est pour vous un « green flag » immédiat qui vous rassure ?',
+      options: [],
+    },
+  },
+
+  // --- PALIER 5 (06..10) ---
+  {
+    code: 'T5_HUMOR_OLD_COUPLE_06',
+    tierNumber: 5,
+    category: QuestionCategory.HUMOR_AND_FUN,
+    questionType: QuestionType.CHOICE_WITH_NOTE,
+    withFaith: {
+      promptText: 'Dans 40 ans, quelle scène drôle ou attendrissante aimeriez-vous qu’on vive encore ensemble ?',
+      options: [
+        { optionKey: 'STILL_LAUGHING', label: 'Avoir encore nos propres blagues privées incompréhensibles', orderIndex: 1 },
+        { optionKey: 'TRAVEL_STYLE', label: 'Continuer à explorer de nouveaux endroits sac au dos (ou presque)', orderIndex: 2 },
+        { optionKey: 'SUNDAY_TABLE', label: 'Préparer de grands repas chaleureux entourés de nos proches', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Dans 40 ans, quelle scène drôle ou attendrissante aimeriez-vous qu’on vive encore ensemble ?',
+      options: [
+        { optionKey: 'STILL_LAUGHING', label: 'Avoir encore nos propres blagues privées incompréhensibles', orderIndex: 1 },
+        { optionKey: 'TRAVEL_STYLE', label: 'Continuer à explorer de nouveaux endroits sac au dos (ou presque)', orderIndex: 2 },
+        { optionKey: 'SUNDAY_TABLE', label: 'Préparer de grands repas chaleureux entourés de nos proches', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T5_FUTURE_FINANCIAL_TEAM_07',
+    tierNumber: 5,
+    category: QuestionCategory.FUTURE_PLANS,
+    questionType: QuestionType.SINGLE_CHOICE,
+    withFaith: {
+      promptText: 'Si un projet commun demande de la patience financière pendant un an, comment l’abordez-vous ?',
+      options: [
+        { optionKey: 'BUDGET_TOGETHER', label: 'Budget transparent à deux et objectifs célébrés par étapes', orderIndex: 1 },
+        { optionKey: 'CREATIVE_FRUGALITY', label: 'On rend la simplicité ludique sans perdre la joie', orderIndex: 2 },
+        { optionKey: 'SAFE_CUSHION', label: 'On sécurise d’abord l’essentiel avant de prendre le moindre risque', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Si un projet commun demande de la patience financière pendant un an, comment l’abordez-vous ?',
+      options: [
+        { optionKey: 'BUDGET_TOGETHER', label: 'Budget transparent à deux et objectifs célébrés par étapes', orderIndex: 1 },
+        { optionKey: 'CREATIVE_FRUGALITY', label: 'On rend la simplicité ludique sans perdre la joie', orderIndex: 2 },
+        { optionKey: 'SAFE_CUSHION', label: 'On sécurise d’abord l’essentiel avant de prendre le moindre risque', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T5_SCENARIO_TWO_JOBS_08',
+    tierNumber: 5,
+    category: QuestionCategory.SCENARIOS_AND_DILEMMAS,
+    questionType: QuestionType.SINGLE_CHOICE,
+    withFaith: {
+      promptText: 'Scénario du futur : une opportunité pro géniale apparaît à l’étranger pour l’un des deux. Votre approche ?',
+      options: [
+        { optionKey: 'DISCERN_TOGETHER', label: 'On pèse l’ensemble du projet de vie et de paix ensemble', orderIndex: 1 },
+        { optionKey: 'ADVENTURE_YES', label: 'J’aime le mouvement : si c’est bon pour le duo, on fonce', orderIndex: 2 },
+        { optionKey: 'ANCHORED_LOCAL', label: 'Je préfère bâtir durablement là où sont nos racines', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Scénario du futur : une opportunité pro géniale apparaît à l’étranger pour l’un des deux. Votre approche ?',
+      options: [
+        { optionKey: 'DISCERN_TOGETHER', label: 'On pèse l’ensemble du projet et l’équilibre des deux', orderIndex: 1 },
+        { optionKey: 'ADVENTURE_YES', label: 'J’aime le mouvement : si c’est bon pour le duo, on fonce', orderIndex: 2 },
+        { optionKey: 'ANCHORED_LOCAL', label: 'Je préfère bâtir durablement là où sont nos racines', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T5_FAITH_VALUES_TRANSMISSION_09',
+    tierNumber: 5,
+    category: QuestionCategory.FAITH_AND_MEANING,
+    questionType: QuestionType.CHOICE_WITH_NOTE,
+    withFaith: {
+      promptText: 'Quelle valeur spirituelle ou humaine souhaitez-vous cultiver et transmettre en priorité ?',
+      options: [
+        { optionKey: 'COMPASSION_SERVICE', label: 'La compassion concrète et le service envers les autres', orderIndex: 1 },
+        { optionKey: 'TRUTH_COURAGE', label: 'La droiture, le courage et la parole tenue', orderIndex: 2 },
+        { optionKey: 'PEACE_JOY', label: 'La paix intérieure, la gratitude et la joie simple', orderIndex: 3 },
+      ],
+    },
+    withoutFaith: {
+      promptText: 'Quelle valeur humaine fondamentale souhaitez-vous cultiver et transmettre en priorité ?',
+      options: [
+        { optionKey: 'COMPASSION_SERVICE', label: 'La bienveillance concrète et l’entraide', orderIndex: 1 },
+        { optionKey: 'TRUTH_COURAGE', label: 'La droiture, le courage et la parole tenue', orderIndex: 2 },
+        { optionKey: 'PEACE_JOY', label: 'La sérénité, la gratitude et la joie simple', orderIndex: 3 },
+      ],
+    },
+  },
+  {
+    code: 'T5_FUTURE_FIRST_MEETING_10',
+    tierNumber: 5,
+    category: QuestionCategory.HUMOR_AND_FUN,
+    questionType: QuestionType.OPEN_TEXT,
+    withFaith: {
+      promptText: 'Si on devait fêter notre prochain palier dans la vraie vie autour d’un moment simple, qu’est-ce qui vous ferait plaisir ?',
+      options: [],
+    },
+    withoutFaith: {
+      promptText: 'Si on devait fêter notre prochain palier dans la vraie vie autour d’un moment simple, qu’est-ce qui vous ferait plaisir ?',
+      options: [],
+    },
+  },
 ];
 
 async function upsertVariant(

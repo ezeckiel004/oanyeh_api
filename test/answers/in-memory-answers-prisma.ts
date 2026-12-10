@@ -88,6 +88,8 @@ export interface MockQuestionRecord {
   category: QuestionCategory;
   questionType: QuestionType;
   status: QuestionStatus;
+  isAiGenerated?: boolean;
+  duoJourneyId?: string | null;
   variants: MockQuestionVariantRecord[];
 }
 
@@ -173,22 +175,26 @@ export class InMemoryAnswersPrismaMock {
     this.simulateP2002OnNextAnswerCreate = false;
   }
 
-  seedPublishedQuestions(tiers: readonly number[] = [1, 2, 3, 4, 5], perTier = 5): void {
+  seedPublishedQuestions(tiers: readonly number[] = [1, 2, 3, 4, 5], perTier = 10): void {
     for (const tier of tiers) {
       for (let i = 1; i <= perTier; i += 1) {
-        const questionId = `aaaaaaaa-000${tier}-4000-8000-00000000000${i}`;
-        const withFaithId = `bbbbbbbb-000${tier}-4000-8000-00000000000${i}`;
-        const withoutFaithId = `cccccccc-000${tier}-4000-8000-00000000000${i}`;
+        const tierHex = String(tier).padStart(4, '0');
+        const idxHex = String(i).padStart(12, '0');
+        const questionId = `aaaaaaaa-${tierHex}-4000-8000-${idxHex}`;
+        const withFaithId = `bbbbbbbb-${tierHex}-4000-8000-${idxHex}`;
+        const withoutFaithId = `cccccccc-${tierHex}-4000-8000-${idxHex}`;
         const questionType: QuestionType =
           i === perTier ? 'OPEN_TEXT' : i === 1 ? 'SINGLE_CHOICE' : 'CHOICE_WITH_NOTE';
 
         this.questions.set(questionId, {
           id: questionId,
-          code: `T${tier}_Q0${i}`,
+          code: `T${tier}_Q${String(i).padStart(2, '0')}`,
           tierNumber: tier,
           category: 'VALUES',
           questionType,
           status: 'PUBLISHED',
+          isAiGenerated: false,
+          duoJourneyId: null,
           variants: [
             {
               id: withFaithId,
@@ -338,10 +344,25 @@ export class InMemoryAnswersPrismaMock {
   };
 
   readonly question = {
-    findMany: async (args: { where: { status: QuestionStatus; tierNumber: { in: number[] } } }) => {
-      const tierSet = new Set(args.where.tierNumber.in);
+    findMany: async (args: {
+      where: {
+        status?: QuestionStatus;
+        duoJourneyId?: string | null;
+        tierNumber: number | { in: number[] };
+      };
+    }) => {
+      const tierSet =
+        typeof args.where.tierNumber === 'number'
+          ? new Set([args.where.tierNumber])
+          : new Set(args.where.tierNumber.in);
       return Array.from(this.questions.values())
-        .filter((q) => q.status === args.where.status && tierSet.has(q.tierNumber))
+        .filter((q) => {
+          if (args.where.status && q.status !== args.where.status) return false;
+          if (args.where.duoJourneyId !== undefined && (q.duoJourneyId ?? null) !== args.where.duoJourneyId) {
+            return false;
+          }
+          return tierSet.has(q.tierNumber);
+        })
         .sort((a, b) => a.tierNumber - b.tierNumber || a.code.localeCompare(b.code));
     },
   };
@@ -484,6 +505,25 @@ export class InMemoryAnswersPrismaMock {
   };
 
   readonly journeyTierProgress = {
+    count: async (args: {
+      where: {
+        journeyId: string;
+        status?: TierStatus;
+        completedAt?: { gte: Date };
+      };
+    }) => {
+      return Array.from(this.tierProgresses.values()).filter((t) => {
+        if (t.journeyId !== args.where.journeyId) return false;
+        if (args.where.status && t.status !== args.where.status) return false;
+        if (args.where.completedAt?.gte) {
+          if (!t.completedAt || t.completedAt.getTime() < args.where.completedAt.gte.getTime()) {
+            return false;
+          }
+        }
+        return true;
+      }).length;
+    },
+
     findMany: async (args: { where: { journeyId: string } }) => {
       return Array.from(this.tierProgresses.values())
         .filter((t) => t.journeyId === args.where.journeyId)

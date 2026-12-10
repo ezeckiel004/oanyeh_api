@@ -168,7 +168,7 @@ describe('Summary Use Cases', () => {
         useCase.execute({ userId: PARTICIPANT_A_ID, journeyId: JOURNEY_ID, tierNumber: 0 }),
       ).rejects.toThrow(ValidationDomainError);
       await expect(
-        useCase.execute({ userId: PARTICIPANT_A_ID, journeyId: JOURNEY_ID, tierNumber: 6 }),
+        useCase.execute({ userId: PARTICIPANT_A_ID, journeyId: JOURNEY_ID, tierNumber: 31 }),
       ).rejects.toThrow(ValidationDomainError);
     });
 

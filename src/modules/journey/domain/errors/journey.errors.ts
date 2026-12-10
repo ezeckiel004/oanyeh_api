@@ -26,7 +26,7 @@ export class TierNotFoundError extends NotFoundDomainError {
 
 export class InvalidTierNumberError extends ValidationDomainError {
   constructor(tierNumber: number) {
-    super('Le numéro de palier doit être un entier compris entre 1 et 5.', {
+    super('Le numéro de palier doit être un entier compris entre 1 et 30.', {
       tierNumber,
     });
   }
@@ -44,6 +44,20 @@ export class TierLockedError extends ForbiddenDomainError {
       'TIER_LOCKED',
       "Ce palier est encore verrouillé. Terminez d'abord le palier précédent ensemble.",
       { tierNumber },
+    );
+  }
+}
+
+export class DailyTierLimitReachedError extends ForbiddenDomainError {
+  constructor(tierNumber: number, nextTierAvailableAt: Date, dailyTierLimit = 2) {
+    super(
+      'DAILY_TIER_LIMIT_REACHED',
+      "Vous avez complété vos 2 paliers du jour. Le prochain palier s'ouvrira à minuit.",
+      {
+        tierNumber,
+        nextTierAvailableAt: nextTierAvailableAt.toISOString(),
+        dailyTierLimit,
+      },
     );
   }
 }

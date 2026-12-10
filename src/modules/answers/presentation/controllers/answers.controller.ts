@@ -41,7 +41,7 @@ const questionUuidParamPipe = new ParseUUIDPipe({
 
 const tierNumberParamPipe = new ParseIntPipe({
   exceptionFactory: () =>
-    new BadRequestException(['Le numéro de palier doit être un entier compris entre 1 et 5.']),
+    new BadRequestException(['Le numéro de palier doit être un entier compris entre 1 et 30.']),
 });
 
 type RequestWithId = Request & { requestId?: string };

@@ -32,6 +32,7 @@ export interface SubmitAnswerTxOutcome {
   justRevealed: boolean;
   nextTierUnlocked: boolean;
   unlockedTierNumber: number | null;
+  nextTierAvailableAt: Date | null;
   journeyCompleted: boolean;
   summaryId: string | null;
   revealedAt: Date | null;

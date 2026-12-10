@@ -7,8 +7,10 @@ export type StandardErrorCode =
   | 'UNDERAGE_NOT_ALLOWED'
   | 'CONSENT_REQUIRED'
   | 'TIER_LOCKED'
+  | 'DAILY_TIER_LIMIT_REACHED'
   | 'TIER_NOT_REVEALED'
   | 'TIER_ALREADY_COMPLETED'
+  | 'AI_COMPANION_UNAVAILABLE'
   | 'USER_BLOCKED'
   | 'ACCOUNT_SUSPENDED'
   | 'NOT_FOUND'
@@ -56,7 +58,9 @@ export class ForbiddenDomainError extends DomainError {
       | 'UNDERAGE_NOT_ALLOWED'
       | 'CONSENT_REQUIRED'
       | 'TIER_LOCKED'
+      | 'DAILY_TIER_LIMIT_REACHED'
       | 'TIER_NOT_REVEALED'
+      | 'AI_COMPANION_UNAVAILABLE'
       | 'USER_BLOCKED'
       | 'ACCOUNT_SUSPENDED' = 'FORBIDDEN',
     message = "Vous n'avez pas accès à cette ressource.",

@@ -131,10 +131,10 @@ describe('RevelationPolicy & Answer Value Objects (R1 & R2)', () => {
       expect(normalizeUuid('  AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA ')).toBe(JOURNEY_ID);
     });
 
-    it('validates tierNumber between 1 and 5', () => {
+    it('validates tierNumber between 1 and 30', () => {
       expect(AnswerTierNumber.create(1).value).toBe(1);
-      expect(AnswerTierNumber.create(5).value).toBe(5);
-      for (const bad of [0, 6, -1, 1.5, NaN]) {
+      expect(AnswerTierNumber.create(30).value).toBe(30);
+      for (const bad of [0, 31, -1, 1.5, NaN]) {
         expect(() => RevelationPolicy.assertValidTierNumber(bad)).toThrow(
           InvalidAnswerTierNumberError,
         );

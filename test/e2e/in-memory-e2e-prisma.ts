@@ -155,6 +155,8 @@ export interface E2eQuestionRecord {
   category: QuestionCategory;
   questionType: QuestionType;
   status: QuestionStatus;
+  isAiGenerated?: boolean;
+  duoJourneyId?: string | null;
   createdAt: Date;
   updatedAt: Date;
   variants: E2eQuestionVariantRecord[];
@@ -181,6 +183,7 @@ export interface E2eJourneyTierProgressRecord {
   tierNumber: number;
   status: TierStatus;
   questionsCount: number;
+  isAiGenerated?: boolean;
   unlockedAt: Date | null;
   completedAt: Date | null;
 }
@@ -228,6 +231,8 @@ export interface E2eConversationRecord {
   participantAId: string;
   participantBId: string;
   isReadOnly: boolean;
+  aiCompanionEnabled?: boolean;
+  lastAiMessageAt?: Date | null;
   lastMessageAt: Date | null;
   createdAt: Date;
 }
@@ -235,7 +240,8 @@ export interface E2eConversationRecord {
 export interface E2eMessageRecord {
   id: string;
   conversationId: string;
-  senderId: string;
+  senderId: string | null;
+  senderType?: 'USER' | 'AI_COMPANION';
   body: string;
   readAt: Date | null;
   createdAt: Date;
@@ -317,13 +323,15 @@ export class InMemoryE2ePrismaMock {
     this.rowLockTails.clear();
   }
 
-  seedPublishedQuestions(tiers: readonly number[] = [1, 2, 3, 4, 5], perTier = 5): void {
+  seedPublishedQuestions(tiers: readonly number[] = [1, 2, 3, 4, 5], perTier = 10): void {
     const now = new Date('2026-11-28T00:00:00.000Z');
     for (const tier of tiers) {
       for (let i = 1; i <= perTier; i += 1) {
-        const questionId = `aaaaaaaa-000${tier}-4000-8000-00000000000${i}`;
-        const withFaithId = `bbbbbbbb-000${tier}-4000-8000-00000000000${i}`;
-        const withoutFaithId = `cccccccc-000${tier}-4000-8000-00000000000${i}`;
+        const tierHex = String(tier).padStart(4, '0');
+        const idxHex = String(i).padStart(12, '0');
+        const questionId = `aaaaaaaa-${tierHex}-4000-8000-${idxHex}`;
+        const withFaithId = `bbbbbbbb-${tierHex}-4000-8000-${idxHex}`;
+        const withoutFaithId = `cccccccc-${tierHex}-4000-8000-${idxHex}`;
         const questionType: QuestionType =
           i === perTier ? 'OPEN_TEXT' : i === 1 ? 'SINGLE_CHOICE' : 'CHOICE_WITH_NOTE';
         const category: QuestionCategory =
@@ -331,11 +339,13 @@ export class InMemoryE2ePrismaMock {
 
         this.questions.set(questionId, {
           id: questionId,
-          code: `T${tier}_Q0${i}`,
+          code: `T${tier}_Q${String(i).padStart(2, '0')}`,
           tierNumber: tier,
           category,
           questionType,
           status: 'PUBLISHED',
+          isAiGenerated: false,
+          duoJourneyId: null,
           createdAt: now,
           updatedAt: now,
           variants: [
@@ -1281,13 +1291,23 @@ export class InMemoryE2ePrismaMock {
 
   readonly question = {
     findMany: async (args: {
-      where?: { status?: QuestionStatus; tierNumber?: number | { in: number[] } };
+      where?: {
+        status?: QuestionStatus;
+        duoJourneyId?: string | null;
+        tierNumber?: number | { in: number[] };
+      };
       skip?: number;
       take?: number;
     }) => {
       const rows = Array.from(this.questions.values())
         .filter((q) => {
           if (args.where?.status && q.status !== args.where.status) return false;
+          if (
+            args.where?.duoJourneyId !== undefined &&
+            (q.duoJourneyId ?? null) !== args.where.duoJourneyId
+          ) {
+            return false;
+          }
           if (args.where?.tierNumber !== undefined) {
             if (typeof args.where.tierNumber === 'number') {
               if (q.tierNumber !== args.where.tierNumber) return false;
@@ -1300,6 +1320,93 @@ export class InMemoryE2ePrismaMock {
         .sort((a, b) => a.tierNumber - b.tierNumber || a.code.localeCompare(b.code));
       const start = args.skip ?? 0;
       return args.take !== undefined ? rows.slice(start, start + args.take) : rows;
+    },
+
+    create: async (args: {
+      data: {
+        id: string;
+        code: string;
+        tierNumber: number;
+        category: QuestionCategory;
+        questionType: QuestionType;
+        status: QuestionStatus;
+        isAiGenerated?: boolean;
+        duoJourneyId?: string | null;
+        variants: {
+          create: Array<{
+            id: string;
+            faithMode: FaithPreference;
+            promptText: string;
+            helperText: string | null;
+            options: {
+              create: Array<{
+                id: string;
+                optionKey: string;
+                label: string;
+                orderIndex: number;
+              }>;
+            };
+          }>;
+        };
+      };
+    }) => {
+      const now = new Date();
+      const record: E2eQuestionRecord = {
+        id: args.data.id,
+        code: args.data.code,
+        tierNumber: args.data.tierNumber,
+        category: args.data.category,
+        questionType: args.data.questionType,
+        status: args.data.status,
+        isAiGenerated: args.data.isAiGenerated ?? false,
+        duoJourneyId: args.data.duoJourneyId ?? null,
+        createdAt: now,
+        updatedAt: now,
+        variants: args.data.variants.create.map((v) => ({
+          id: v.id,
+          questionId: args.data.id,
+          faithMode: v.faithMode,
+          promptText: v.promptText,
+          helperText: v.helperText,
+          options: v.options.create.map((o) => ({
+            id: o.id,
+            variantId: v.id,
+            optionKey: o.optionKey,
+            label: o.label,
+            orderIndex: o.orderIndex,
+          })),
+        })),
+      };
+      this.questions.set(record.id, record);
+      return { ...record };
+    },
+  };
+
+  readonly journeyQuestion = {
+    count: async (args: { where: { tierProgressId: string } }) => {
+      return Array.from(this.journeyQuestions.values()).filter(
+        (jq) => jq.tierProgressId === args.where.tierProgressId,
+      ).length;
+    },
+    findMany: async (args: { where?: { tierProgress?: { journeyId?: string } } }) => {
+      const journeyId = args.where?.tierProgress?.journeyId;
+      return Array.from(this.journeyQuestions.values())
+        .filter((jq) => {
+          if (!journeyId) return true;
+          const tier = this.tierProgresses.get(jq.tierProgressId);
+          return tier?.journeyId === journeyId;
+        })
+        .map((jq) => ({
+          ...jq,
+          question: this.questions.get(jq.questionId)!,
+        }));
+    },
+    create: async (args: {
+      data: { id: string; tierProgressId: string; questionId: string; orderIndex: number };
+    }) => {
+      const created: E2eJourneyQuestionRecord = { ...args.data };
+      this.journeyQuestions.set(created.id, created);
+      return { ...created };
     },
   };
 
@@ -1462,10 +1569,44 @@ export class InMemoryE2ePrismaMock {
   };
 
   readonly journeyTierProgress = {
-    findMany: async (args: { where: { journeyId: string } }) => {
+    count: async (args: {
+      where: { journeyId: string; status?: TierStatus; completedAt?: { gte: Date } };
+    }) => {
+      return Array.from(this.tierProgresses.values()).filter((t) => {
+        if (t.journeyId !== args.where.journeyId) return false;
+        if (args.where.status && t.status !== args.where.status) return false;
+        if (args.where.completedAt?.gte) {
+          if (!t.completedAt || t.completedAt.getTime() < args.where.completedAt.gte.getTime()) {
+            return false;
+          }
+        }
+        return true;
+      }).length;
+    },
+
+    findMany: async (args: {
+      where: { journeyId: string; status?: TierStatus; tierNumber?: { lt: number } };
+    }) => {
       return Array.from(this.tierProgresses.values())
-        .filter((t) => t.journeyId === args.where.journeyId)
-        .sort((a, b) => a.tierNumber - b.tierNumber);
+        .filter((t) => {
+          if (t.journeyId !== args.where.journeyId) return false;
+          if (args.where.status && t.status !== args.where.status) return false;
+          if (args.where.tierNumber && t.tierNumber >= args.where.tierNumber.lt) return false;
+          return true;
+        })
+        .sort((a, b) => a.tierNumber - b.tierNumber)
+        .map((t) => ({
+          ...t,
+          summary: Array.from(this.tierSummaries.values()).find((s) => s.tierProgressId === t.id) ?? null,
+          questions: Array.from(this.journeyQuestions.values())
+            .filter((jq) => jq.tierProgressId === t.id)
+            .sort((a, b) => a.orderIndex - b.orderIndex)
+            .map((jq) => ({
+              ...jq,
+              question: this.questions.get(jq.questionId)!,
+              answers: this.journeyAnswers.filter((a) => a.journeyQuestionId === jq.id),
+            })),
+        }));
     },
 
     findUnique: async (args: {
@@ -1496,6 +1637,7 @@ export class InMemoryE2ePrismaMock {
 
       return {
         ...tier,
+        _count: { questions: questions.length },
         summary,
         questions,
       };
@@ -1503,7 +1645,12 @@ export class InMemoryE2ePrismaMock {
 
     update: async (args: {
       where: { id: string };
-      data: Partial<Pick<E2eJourneyTierProgressRecord, 'status' | 'completedAt' | 'unlockedAt'>>;
+      data: Partial<
+        Pick<
+          E2eJourneyTierProgressRecord,
+          'status' | 'completedAt' | 'unlockedAt' | 'questionsCount' | 'isAiGenerated'
+        >
+      >;
     }) => {
       const existing = this.tierProgresses.get(args.where.id);
       if (!existing) throw new Error(`TierProgress ${args.where.id} not found`);
@@ -1762,11 +1909,38 @@ export class InMemoryE2ePrismaMock {
       const match = this.matches.get(conv.matchId);
       const userA = this.users.get(conv.participantAId);
       const userB = this.users.get(conv.participantBId);
+      const journey = Array.from(this.duoJourneys.values()).find((j) => j.matchId === conv.matchId) ?? null;
+      const convMessages = Array.from(this.messages.values())
+        .filter((m) => m.conversationId === conv.id)
+        .sort((a, b) => {
+          const diff = b.createdAt.getTime() - a.createdAt.getTime();
+          return diff !== 0 ? diff : b.id.localeCompare(a.id);
+        });
       return {
         ...conv,
-        match: { status: match?.status ?? MatchStatus.ACTIVE },
+        aiCompanionEnabled: conv.aiCompanionEnabled ?? true,
+        lastAiMessageAt: conv.lastAiMessageAt ?? null,
+        match: {
+          ...(match ?? { status: MatchStatus.ACTIVE, effectiveMode: MatchMode.DATING }),
+          journey: journey
+            ? {
+                ...journey,
+                tiers: Array.from(this.tierProgresses.values()).filter(
+                  (t) => t.journeyId === journey.id && t.status === 'COMPLETED',
+                ),
+                summaries: Array.from(this.tierSummaries.values()).filter(
+                  (s) => s.journeyId === journey.id && s.status === 'READY',
+                ),
+              }
+            : null,
+        },
         participantA: { status: userA?.status ?? AccountStatus.ACTIVE },
         participantB: { status: userB?.status ?? AccountStatus.ACTIVE },
+        messages: convMessages.slice(0, 15).map((m) => ({
+          ...m,
+          senderType: m.senderType ?? (m.senderId ? 'USER' : 'AI_COMPANION'),
+        })),
+        _count: { messages: convMessages.length },
       };
     },
 
@@ -1887,13 +2061,46 @@ export class InMemoryE2ePrismaMock {
     },
   };
 
+  private matchesE2eMessageOr(
+    m: E2eMessageRecord,
+    orConditions: Array<{
+      senderId?: null | { not: string };
+      createdAt?: Date | { lt: Date };
+      id?: { lt?: string; lte?: string };
+    }>,
+  ): boolean {
+    return orConditions.some((cond) => {
+      if ('senderId' in cond) {
+        if (cond.senderId === null) return m.senderId === null;
+        if (cond.senderId && typeof cond.senderId === 'object' && 'not' in cond.senderId) {
+          return m.senderId !== cond.senderId.not;
+        }
+      }
+      if (cond.createdAt instanceof Date) {
+        const sameTs = m.createdAt.getTime() === cond.createdAt.getTime();
+        if (!sameTs) return false;
+        if (cond.id?.lt !== undefined) return m.id < cond.id.lt;
+        if (cond.id?.lte !== undefined) return m.id <= cond.id.lte;
+        return false;
+      }
+      if (cond.createdAt && typeof cond.createdAt === 'object' && 'lt' in cond.createdAt) {
+        return m.createdAt.getTime() < cond.createdAt.lt.getTime();
+      }
+      return false;
+    });
+  }
+
   readonly message = {
     findMany: async (args: {
       where: {
         conversationId?: string | { in: string[] };
         senderId?: string | { not: string };
         readAt?: null;
-        OR?: Array<{ createdAt: Date | { lt: Date }; id?: { lt: string } }>;
+        OR?: Array<{
+          senderId?: null | { not: string };
+          createdAt?: Date | { lt: Date };
+          id?: { lt?: string };
+        }>;
       };
       take?: number;
       orderBy?: unknown;
@@ -1917,18 +2124,7 @@ export class InMemoryE2ePrismaMock {
         rows = rows.filter((m) => m.readAt === null);
       }
       if (args.where.OR) {
-        rows = rows.filter((m) =>
-          args.where.OR!.some((cond) => {
-            if (cond.createdAt instanceof Date) {
-              return (
-                m.createdAt.getTime() === cond.createdAt.getTime() &&
-                cond.id?.lt !== undefined &&
-                m.id < cond.id.lt
-              );
-            }
-            return m.createdAt.getTime() < cond.createdAt.lt.getTime();
-          }),
-        );
+        rows = rows.filter((m) => this.matchesE2eMessageOr(m, args.where.OR!));
       }
 
       const isAsc =
@@ -1947,23 +2143,28 @@ export class InMemoryE2ePrismaMock {
         rows = rows.slice(0, args.take);
       }
 
+      const normalized = rows.map((r) => ({
+        ...r,
+        senderType: r.senderType ?? (r.senderId ? ('USER' as const) : ('AI_COMPANION' as const)),
+      }));
+
       if (args.select) {
-        return rows.map((r) => {
+        return normalized.map((r) => {
           const projected: Record<string, unknown> = {};
           for (const [key, enabled] of Object.entries(args.select!)) {
-            if (enabled) projected[key] = r[key as keyof E2eMessageRecord];
+            if (enabled) projected[key] = r[key as keyof typeof r];
           }
           return projected;
         });
       }
 
-      return rows.map((r) => ({ ...r }));
+      return normalized;
     },
 
     findFirst: async (args: { where: { id: string; conversationId: string } }) => {
       const msg = this.messages.get(args.where.id);
       if (!msg || msg.conversationId !== args.where.conversationId) return null;
-      return { ...msg };
+      return { ...msg, senderType: msg.senderType ?? (msg.senderId ? 'USER' : 'AI_COMPANION') };
     },
 
     findUnique: async (args: { where: { id: string } }) => {
@@ -1972,6 +2173,7 @@ export class InMemoryE2ePrismaMock {
       const conv = this.conversations.get(msg.conversationId);
       return {
         ...msg,
+        senderType: msg.senderType ?? (msg.senderId ? 'USER' : 'AI_COMPANION'),
         conversation: conv
           ? { participantAId: conv.participantAId, participantBId: conv.participantBId }
           : undefined,
@@ -1979,10 +2181,18 @@ export class InMemoryE2ePrismaMock {
     },
 
     create: async (args: {
-      data: { id: string; conversationId: string; senderId: string; body: string; createdAt: Date };
+      data: {
+        id: string;
+        conversationId: string;
+        senderId: string | null;
+        senderType?: 'USER' | 'AI_COMPANION';
+        body: string;
+        createdAt: Date;
+      };
     }) => {
       const record: E2eMessageRecord = {
         ...args.data,
+        senderType: args.data.senderType ?? (args.data.senderId ? 'USER' : 'AI_COMPANION'),
         readAt: null,
       };
       this.messages.set(record.id, record);
@@ -1992,33 +2202,34 @@ export class InMemoryE2ePrismaMock {
     updateMany: async (args: {
       where: {
         conversationId: string;
-        senderId: { not: string };
+        senderId?: { not: string };
+        OR?: Array<{ senderId?: null | { not: string } }>;
+        AND?: Array<{
+          OR?: Array<{ createdAt: Date | { lt: Date }; id?: { lte: string } }>;
+        }>;
         readAt: null;
-        OR: Array<{ createdAt: Date | { lt: Date }; id?: { lte: string } }>;
       };
       data: { readAt: Date };
     }) => {
       let count = 0;
+      const cursorOr =
+        args.where.AND?.[0]?.OR ??
+        (args.where.OR as Array<{ createdAt?: Date | { lt: Date }; id?: { lte?: string } }> | undefined);
       for (const msg of this.messages.values()) {
-        if (
-          msg.conversationId === args.where.conversationId &&
-          msg.senderId !== args.where.senderId.not &&
-          msg.readAt === null
-        ) {
-          const matchesCursor = args.where.OR.some((cond) => {
-            if (cond.createdAt instanceof Date) {
-              return (
-                msg.createdAt.getTime() === cond.createdAt.getTime() &&
-                cond.id?.lte !== undefined &&
-                msg.id <= cond.id.lte
-              );
-            }
-            return msg.createdAt.getTime() < cond.createdAt.lt.getTime();
-          });
-          if (matchesCursor) {
-            msg.readAt = args.data.readAt;
-            count += 1;
+        if (msg.conversationId !== args.where.conversationId || msg.readAt !== null) {
+          continue;
+        }
+        if (args.where.senderId?.not && msg.senderId === args.where.senderId.not) {
+          continue;
+        }
+        if (args.where.OR && args.where.AND) {
+          if (!this.matchesE2eMessageOr(msg, args.where.OR)) {
+            continue;
           }
+        }
+        if (!cursorOr || this.matchesE2eMessageOr(msg, cursorOr)) {
+          msg.readAt = args.data.readAt;
+          count += 1;
         }
       }
       return { count };

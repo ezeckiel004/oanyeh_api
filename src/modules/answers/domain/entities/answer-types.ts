@@ -14,6 +14,8 @@ export const QUESTION_CATEGORIES = [
   'RELATIONSHIP_VISION',
   'FAITH_AND_MEANING',
   'FUTURE_PLANS',
+  'HUMOR_AND_FUN',
+  'SCENARIOS_AND_DILEMMAS',
 ] as const;
 export type QuestionCategory = (typeof QUESTION_CATEGORIES)[number];
 
@@ -89,6 +91,7 @@ export interface TierRevelationBundle {
   journey: AnswerJourneyRecord;
   tier: AnswerTierProgressRecord;
   nextTierStatus: TierStatus | null;
+  nextTierUnlockedAt?: Date | null;
   questions: AnswerJourneyQuestionRecord[];
   answers: JourneyAnswerRecord[];
   participantAState: AnswerParticipantFaithState | null;
@@ -99,6 +102,7 @@ export interface TierRevelationLookupData {
   journey: AnswerJourneyRecord;
   tier: AnswerTierProgressRecord | null;
   nextTierStatus: TierStatus | null;
+  nextTierUnlockedAt?: Date | null;
   questions: AnswerJourneyQuestionRecord[];
   answers: JourneyAnswerRecord[];
   participantAState: AnswerParticipantFaithState | null;

@@ -7,10 +7,10 @@ export class GetTierSummaryParamsDto {
   @IsUUID('4', { message: "L'identifiant de parcours doit être un UUID valide." })
   journeyId!: string;
 
-  @ApiProperty({ minimum: 1, maximum: 5, type: Number })
+  @ApiProperty({ minimum: 1, maximum: 30, type: Number })
   @Type(() => Number)
-  @IsInt({ message: 'Le numéro de palier doit être un entier compris entre 1 et 5.' })
-  @Min(1, { message: 'Le numéro de palier doit être compris entre 1 et 5.' })
-  @Max(5, { message: 'Le numéro de palier doit être compris entre 1 et 5.' })
+  @IsInt({ message: 'Le numéro de palier doit être un entier compris entre 1 et 30.' })
+  @Min(1, { message: 'Le numéro de palier doit être compris entre 1 et 30.' })
+  @Max(30, { message: 'Le numéro de palier doit être compris entre 1 et 30.' })
   tierNumber!: number;
 }

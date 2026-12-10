@@ -36,6 +36,7 @@ export interface SubmitAnswerOutput {
   justRevealed: boolean;
   nextTierUnlocked: boolean;
   unlockedTierNumber: number | null;
+  nextTierAvailableAt: string | null;
 }
 
 export interface RevealedQuestionAnswerPairOutput {
@@ -54,5 +55,6 @@ export interface TierRevelationOutput {
   revealedAt: string;
   nextTierUnlocked: boolean;
   nextTierNumber: number | null;
+  nextTierAvailableAt: string | null;
   items: RevealedQuestionAnswerPairOutput[];
 }

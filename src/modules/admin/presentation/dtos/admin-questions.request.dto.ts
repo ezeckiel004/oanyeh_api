@@ -24,6 +24,8 @@ const QUESTION_CATEGORIES: readonly QuestionCategory[] = [
   'RELATIONSHIP_VISION',
   'FAITH_AND_MEANING',
   'FUTURE_PLANS',
+  'HUMOR_AND_FUN',
+  'SCENARIOS_AND_DILEMMAS',
 ];
 
 const QUESTION_TYPES: readonly QuestionType[] = ['CHOICE_WITH_NOTE', 'SINGLE_CHOICE', 'OPEN_TEXT'];
@@ -77,10 +79,10 @@ export class AdminCreateQuestionRequestDto {
   @MaxLength(64, { message: 'Le code de la question ne peut pas dépasser 64 caractères.' })
   code!: string;
 
-  @ApiProperty({ minimum: 1, maximum: 5 })
+  @ApiProperty({ minimum: 1, maximum: 30 })
   @IsInt({ message: 'Le numéro de palier doit être un entier.' })
-  @Min(1, { message: 'Le numéro de palier doit être compris entre 1 et 5.' })
-  @Max(5, { message: 'Le numéro de palier doit être compris entre 1 et 5.' })
+  @Min(1, { message: 'Le numéro de palier doit être compris entre 1 et 30.' })
+  @Max(30, { message: 'Le numéro de palier doit être compris entre 1 et 30.' })
   tierNumber!: number;
 
   @ApiProperty({ enum: QUESTION_CATEGORIES })
@@ -107,11 +109,11 @@ export class AdminCreateQuestionRequestDto {
 }
 
 export class AdminUpdateQuestionRequestDto {
-  @ApiPropertyOptional({ minimum: 1, maximum: 5 })
+  @ApiPropertyOptional({ minimum: 1, maximum: 30 })
   @ValidateIf((_obj, value) => value !== undefined)
   @IsInt({ message: 'Le numéro de palier doit être un entier.' })
-  @Min(1, { message: 'Le numéro de palier doit être compris entre 1 et 5.' })
-  @Max(5, { message: 'Le numéro de palier doit être compris entre 1 et 5.' })
+  @Min(1, { message: 'Le numéro de palier doit être compris entre 1 et 30.' })
+  @Max(30, { message: 'Le numéro de palier doit être compris entre 1 et 30.' })
   tierNumber?: number;
 
   @ApiPropertyOptional({ enum: QUESTION_CATEGORIES })

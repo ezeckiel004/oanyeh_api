@@ -5,6 +5,7 @@ import {
   IDomainEventBus,
 } from '../../../shared/domain/ports/domain-event-bus.port';
 import { ID_GENERATOR, IIdGenerator } from '../../../shared/domain/ports/id-generator.port';
+import { LlmJsonClient } from '../../../shared/infrastructure/ai/llm-json.client';
 import { PrismaService } from '../../../shared/infrastructure/prisma/prisma.service';
 import { RedisService } from '../../../shared/infrastructure/redis/redis.service';
 import { AuthorizeConversationJoinUseCase } from '../application/use-cases/authorize-conversation-join.use-case';
@@ -13,8 +14,13 @@ import { HandleDomainRealtimeEventsUseCase } from '../application/use-cases/hand
 import { ListConversationsUseCase } from '../application/use-cases/list-conversations.use-case';
 import { ListMessagesUseCase } from '../application/use-cases/list-messages.use-case';
 import { MarkMessagesReadUseCase } from '../application/use-cases/mark-messages-read.use-case';
+import { PostAiCompanionMessageUseCase } from '../application/use-cases/post-ai-companion-message.use-case';
 import { SendMessageUseCase } from '../application/use-cases/send-message.use-case';
+import { ToggleAiCompanionUseCase } from '../application/use-cases/toggle-ai-companion.use-case';
+import { TriggerAiChatPromptUseCase } from '../application/use-cases/trigger-ai-chat-prompt.use-case';
 import { VerifySocketUserStatusUseCase } from '../application/use-cases/verify-socket-user-status.use-case';
+import { IAiChatCompanionPort } from '../domain/ports/ai-chat-companion.port';
+import { IChatAiContextReader } from '../domain/ports/chat-ai-context-reader.port';
 import { IChatJourneyReader } from '../domain/ports/chat-journey-reader.port';
 import { IChatMatchContextReader } from '../domain/ports/chat-match-context-reader.port';
 import { IChatRateLimiter } from '../domain/ports/chat-rate-limiter.port';
@@ -25,9 +31,12 @@ import { IConversationRepository } from '../domain/ports/conversation.repository
 import { IMessageRepository } from '../domain/ports/message.repository.port';
 import { ChatController } from '../presentation/controllers/chat.controller';
 import { RealtimeGateway } from '../presentation/gateways/realtime.gateway';
+import { LlmChatCompanionAdapter } from './adapters/llm-chat-companion.adapter';
 import { RedisChatRateLimiterAdapter } from './adapters/redis-chat-rate-limiter.adapter';
 import { SocketIoRealtimePublisherAdapter } from './adapters/socket-io-realtime-publisher.adapter';
 import {
+  AI_CHAT_COMPANION_PORT,
+  CHAT_AI_CONTEXT_READER,
   CHAT_JOURNEY_READER,
   CHAT_MATCH_CONTEXT_READER,
   CHAT_RATE_LIMITER,
@@ -38,6 +47,7 @@ import {
   CONVERSATION_REPOSITORY,
   MESSAGE_REPOSITORY,
 } from './chat.tokens';
+import { PrismaChatAiContextReader } from './prisma/prisma-chat-ai-context.reader';
 import { PrismaChatJourneyReader } from './prisma/prisma-chat-journey.reader';
 import { PrismaChatMatchContextReader } from './prisma/prisma-chat-match-context.reader';
 import { PrismaChatUnitOfWork } from './prisma/prisma-chat-unit-of-work';
@@ -80,6 +90,16 @@ import { ChatDomainEventListener } from './processors/chat-domain-event.listener
       useFactory: (prisma: PrismaService) => new PrismaChatMatchContextReader(prisma),
     },
     {
+      provide: CHAT_AI_CONTEXT_READER,
+      inject: [PrismaService],
+      useFactory: (prisma: PrismaService) => new PrismaChatAiContextReader(prisma),
+    },
+    {
+      provide: AI_CHAT_COMPANION_PORT,
+      inject: [LlmJsonClient],
+      useFactory: (llmClient: LlmJsonClient) => new LlmChatCompanionAdapter(llmClient),
+    },
+    {
       provide: CHAT_RATE_LIMITER,
       inject: [RedisService],
       useFactory: (redisService: RedisService) => new RedisChatRateLimiterAdapter(redisService),
@@ -109,6 +129,62 @@ import { ChatDomainEventListener } from './processors/chat-domain-event.listener
         new ListMessagesUseCase(conversationRepo, messageRepo),
     },
     {
+      provide: PostAiCompanionMessageUseCase,
+      inject: [
+        CHAT_AI_CONTEXT_READER,
+        AI_CHAT_COMPANION_PORT,
+        CHAT_UNIT_OF_WORK,
+        CHAT_REALTIME_PUBLISHER,
+        CLOCK_PORT,
+        ID_GENERATOR,
+      ],
+      useFactory: (
+        contextReader: IChatAiContextReader,
+        aiCompanion: IAiChatCompanionPort,
+        unitOfWork: IChatUnitOfWork,
+        realtimePublisher: IChatRealtimePublisher,
+        clock: IClock,
+        idGenerator: IIdGenerator,
+      ) =>
+        new PostAiCompanionMessageUseCase(
+          contextReader,
+          aiCompanion,
+          unitOfWork,
+          realtimePublisher,
+          clock,
+          idGenerator,
+        ),
+    },
+    {
+      provide: ToggleAiCompanionUseCase,
+      inject: [CONVERSATION_REPOSITORY, CHAT_AI_CONTEXT_READER],
+      useFactory: (
+        conversationRepo: IConversationRepository,
+        contextReader: IChatAiContextReader,
+      ) => new ToggleAiCompanionUseCase(conversationRepo, contextReader),
+    },
+    {
+      provide: TriggerAiChatPromptUseCase,
+      inject: [
+        CONVERSATION_REPOSITORY,
+        CHAT_RATE_LIMITER,
+        PostAiCompanionMessageUseCase,
+        CLOCK_PORT,
+      ],
+      useFactory: (
+        conversationRepo: IConversationRepository,
+        rateLimiter: IChatRateLimiter,
+        postAiCompanionMessageUseCase: PostAiCompanionMessageUseCase,
+        clock: IClock,
+      ) =>
+        new TriggerAiChatPromptUseCase(
+          conversationRepo,
+          rateLimiter,
+          postAiCompanionMessageUseCase,
+          clock,
+        ),
+    },
+    {
       provide: SendMessageUseCase,
       inject: [
         CONVERSATION_REPOSITORY,
@@ -118,6 +194,7 @@ import { ChatDomainEventListener } from './processors/chat-domain-event.listener
         CHAT_REALTIME_PUBLISHER,
         CLOCK_PORT,
         ID_GENERATOR,
+        PostAiCompanionMessageUseCase,
       ],
       useFactory: (
         conversationRepo: IConversationRepository,
@@ -127,6 +204,7 @@ import { ChatDomainEventListener } from './processors/chat-domain-event.listener
         realtimePublisher: IChatRealtimePublisher,
         clock: IClock,
         idGenerator: IIdGenerator,
+        postAiCompanionMessageUseCase: PostAiCompanionMessageUseCase,
       ) =>
         new SendMessageUseCase(
           conversationRepo,
@@ -136,6 +214,7 @@ import { ChatDomainEventListener } from './processors/chat-domain-event.listener
           realtimePublisher,
           clock,
           idGenerator,
+          postAiCompanionMessageUseCase,
         ),
     },
     {
@@ -182,11 +261,21 @@ import { ChatDomainEventListener } from './processors/chat-domain-event.listener
     },
     {
       provide: HandleDomainRealtimeEventsUseCase,
-      inject: [CHAT_MATCH_CONTEXT_READER, CHAT_REALTIME_PUBLISHER],
+      inject: [
+        CHAT_MATCH_CONTEXT_READER,
+        CHAT_REALTIME_PUBLISHER,
+        PostAiCompanionMessageUseCase,
+      ],
       useFactory: (
         matchContextReader: IChatMatchContextReader,
         realtimePublisher: IChatRealtimePublisher,
-      ) => new HandleDomainRealtimeEventsUseCase(matchContextReader, realtimePublisher),
+        postAiCompanionMessageUseCase: PostAiCompanionMessageUseCase,
+      ) =>
+        new HandleDomainRealtimeEventsUseCase(
+          matchContextReader,
+          realtimePublisher,
+          postAiCompanionMessageUseCase,
+        ),
     },
     ChatDomainEventListener,
     RealtimeGateway,

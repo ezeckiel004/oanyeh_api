@@ -22,7 +22,7 @@ export class GeminiSummaryAdapter implements IAiSummaryPort {
 
   constructor(private readonly options: GeminiAdapterOptions) {
     this.model =
-      options.model && options.model.trim().length > 0 ? options.model.trim() : 'gemini-2.0-flash';
+      options.model && options.model.trim().length > 0 ? options.model.trim() : 'gemini-2.5-flash';
     this.baseUrl = options.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta';
   }
 

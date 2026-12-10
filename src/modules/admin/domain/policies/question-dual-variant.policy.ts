@@ -35,9 +35,9 @@ export class QuestionDualVariantPolicy {
   }
 
   static assertValidTierNumber(tierNumber: number): void {
-    if (!Number.isInteger(tierNumber) || tierNumber < 1 || tierNumber > 5) {
+    if (!Number.isInteger(tierNumber) || tierNumber < 1 || tierNumber > 30) {
       throw new InvalidQuestionVariantError(
-        'Le numéro de palier doit être un entier compris entre 1 et 5.',
+        'Le numéro de palier doit être un entier compris entre 1 et 30.',
         { field: 'tierNumber', tierNumber },
       );
     }

@@ -295,7 +295,7 @@ describe('Summary Module HTTP + Worker Integration (/api/v1/journeys/.../summary
     expect(invalidUuid.body.errorCode).toBe('VALIDATION_ERROR');
 
     const invalidTier = await request(app.getHttpServer())
-      .get(`/api/v1/journeys/${JOURNEY_ID}/tiers/6/summary`)
+      .get(`/api/v1/journeys/${JOURNEY_ID}/tiers/31/summary`)
       .set('Authorization', authHeader(SARAH_ID))
       .expect(400);
     expect(invalidTier.body.errorCode).toBe('VALIDATION_ERROR');

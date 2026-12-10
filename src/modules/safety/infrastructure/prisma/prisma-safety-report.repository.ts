@@ -43,7 +43,7 @@ export class PrismaSafetyReportRepository implements ISafetyReportRepository {
           },
         },
       });
-      if (!msg) {
+      if (!msg || !msg.senderId) {
         return null;
       }
       return {

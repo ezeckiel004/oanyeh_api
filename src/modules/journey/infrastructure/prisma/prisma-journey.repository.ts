@@ -1,6 +1,8 @@
 import { DuoJourney, JourneyTierProgress, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../shared/infrastructure/prisma/prisma.service';
 import {
+  AdaptivePreviousTierSummary,
+  AdaptiveQuestionHistoryPair,
   DuoJourneyRecord,
   JourneyQuestionRecord,
   JourneyTierProgressRecord,
@@ -9,7 +11,10 @@ import {
   TierDetailPersistenceData,
   TierProgressCountsRecord,
 } from '../../domain/entities/journey-types';
-import { IJourneyRepository } from '../../domain/ports/journey.repository.port';
+import {
+  AdaptiveGenerationContextLookup,
+  IJourneyRepository,
+} from '../../domain/ports/journey.repository.port';
 
 type PrismaClientLike = PrismaService | Prisma.TransactionClient;
 
@@ -239,6 +244,135 @@ export class PrismaJourneyRepository implements IJourneyRepository {
     };
   }
 
+  /**
+   * R1 + R7 safeguard: Loads ONLY COMPLETED tiers (< targetTierNumber) with anonymized answers.
+   */
+  async findAdaptiveGenerationContext(
+    journeyId: string,
+    targetTierNumber: number,
+  ): Promise<AdaptiveGenerationContextLookup | null> {
+    const journeyRow = await this.prisma.duoJourney.findUnique({
+      where: { id: journeyId },
+    });
+    if (!journeyRow) {
+      return null;
+    }
+
+    const [targetTierRow, completedTierRows, existingQuestions, consentRows] = await Promise.all([
+      this.prisma.journeyTierProgress.findUnique({
+        where: {
+          journeyId_tierNumber: {
+            journeyId,
+            tierNumber: targetTierNumber,
+          },
+        },
+        include: {
+          _count: { select: { questions: true } },
+        },
+      }),
+      this.prisma.journeyTierProgress.findMany({
+        where: {
+          journeyId,
+          status: 'COMPLETED',
+          tierNumber: { lt: targetTierNumber },
+        },
+        orderBy: { tierNumber: 'desc' },
+        take: 3,
+        include: {
+          summary: { select: { summaryText: true } },
+          questions: {
+            orderBy: { orderIndex: 'asc' },
+            include: {
+              question: {
+                include: {
+                  variants: {
+                    include: { options: true },
+                  },
+                },
+              },
+              answers: true,
+            },
+          },
+        },
+      }),
+      this.prisma.journeyQuestion.findMany({
+        where: {
+          tierProgress: { journeyId },
+        },
+        include: {
+          question: {
+            include: {
+              variants: {
+                where: { faithMode: journeyRow.faithMode },
+                select: { promptText: true },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.userConsent.findMany({
+        where: {
+          userId: { in: [journeyRow.participantAId, journeyRow.participantBId] },
+          consentType: 'AI_SUMMARY_PROCESSING',
+          revokedAt: null,
+        },
+        select: { userId: true },
+      }),
+    ]);
+
+    const consentedIds = new Set(consentRows.map((c) => c.userId.toLowerCase()));
+    const bothConsentedToAi =
+      consentedIds.has(journeyRow.participantAId.toLowerCase()) &&
+      consentedIds.has(journeyRow.participantBId.toLowerCase());
+
+    const previousTiers: AdaptivePreviousTierSummary[] = [...completedTierRows]
+      .sort((a, b) => a.tierNumber - b.tierNumber)
+      .map((tier) => {
+        const pairs: AdaptiveQuestionHistoryPair[] = tier.questions.map((jq) => {
+          const variant =
+            jq.question.variants.find((v) => v.faithMode === journeyRow.faithMode) ??
+            jq.question.variants[0];
+          const optionLabels = new Map(
+            (variant?.options ?? []).map((o) => [o.optionKey, o.label]),
+          );
+
+          const ansA = jq.answers.find((a) => a.authorUserId === journeyRow.participantAId);
+          const ansB = jq.answers.find((a) => a.authorUserId === journeyRow.participantBId);
+
+          return {
+            category: jq.question.category,
+            promptText: variant?.promptText ?? '',
+            participantAAnswer: formatAnonymizedAnswer(ansA, optionLabels),
+            participantBAnswer: formatAnonymizedAnswer(ansB, optionLabels),
+          };
+        });
+
+        return {
+          tierNumber: tier.tierNumber,
+          summaryText: tier.summary?.summaryText ?? null,
+          pairs,
+        };
+      });
+
+    const existingPromptTexts = existingQuestions
+      .map((jq) => jq.question.variants[0]?.promptText ?? '')
+      .filter((p) => p.length > 0);
+
+    return {
+      journey: this.toJourneyRecord(journeyRow),
+      targetTier: targetTierRow
+        ? {
+            id: targetTierRow.id,
+            tierNumber: targetTierRow.tierNumber,
+            existingQuestionsCount: targetTierRow._count.questions,
+          }
+        : null,
+      bothConsentedToAi,
+      previousTiers,
+      existingPromptTexts,
+    };
+  }
+
   private toJourneyWithTiers(
     row: DuoJourney & { tiers: JourneyTierProgress[] },
   ): JourneyWithTiersRecord {
@@ -272,8 +406,26 @@ export class PrismaJourneyRepository implements IJourneyRepository {
       tierNumber: row.tierNumber,
       status: row.status,
       questionsCount: row.questionsCount,
+      isAiGenerated: row.isAiGenerated ?? false,
       unlockedAt: row.unlockedAt,
       completedAt: row.completedAt,
     };
   }
+}
+
+function formatAnonymizedAnswer(
+  answer: { selectedOptionKey: string | null; textResponse: string | null } | undefined,
+  optionLabels: Map<string, string>,
+): string {
+  if (!answer) {
+    return '(non répondu)';
+  }
+  const parts: string[] = [];
+  if (answer.selectedOptionKey) {
+    parts.push(optionLabels.get(answer.selectedOptionKey) ?? answer.selectedOptionKey);
+  }
+  if (answer.textResponse && answer.textResponse.trim().length > 0) {
+    parts.push(answer.textResponse.trim());
+  }
+  return parts.join(' — ') || '(non répondu)';
 }

@@ -56,6 +56,8 @@ export interface MockChatConversation {
   participantAId: string;
   participantBId: string;
   isReadOnly: boolean;
+  aiCompanionEnabled?: boolean;
+  lastAiMessageAt?: Date | null;
   lastMessageAt: Date | null;
   createdAt: Date;
 }
@@ -63,7 +65,8 @@ export interface MockChatConversation {
 export interface MockChatMessage {
   id: string;
   conversationId: string;
-  senderId: string;
+  senderId: string | null;
+  senderType?: 'USER' | 'AI_COMPANION';
   body: string;
   readAt: Date | null;
   createdAt: Date;
@@ -167,6 +170,10 @@ export class InMemoryChatPrismaMock {
     },
   };
 
+  readonly userConsent = {
+    findMany: async () => [],
+  };
+
   readonly match = {
     findUnique: async (args: { where: { id: string } }) => {
       const m = this.matches.get(args.where.id);
@@ -200,7 +207,10 @@ export class InMemoryChatPrismaMock {
   };
 
   readonly conversation = {
-    findUnique: async (args: { where: { id?: string; matchId?: string } }) => {
+    findUnique: async (args: {
+      where: { id?: string; matchId?: string };
+      include?: Record<string, unknown>;
+    }) => {
       const conv = args.where.id
         ? this.conversations.get(args.where.id)
         : Array.from(this.conversations.values()).find((c) => c.matchId === args.where.matchId);
@@ -208,11 +218,34 @@ export class InMemoryChatPrismaMock {
       const match = this.matches.get(conv.matchId);
       const userA = this.users.get(conv.participantAId);
       const userB = this.users.get(conv.participantBId);
+      const journey = Array.from(this.journeys.values()).find((j) => j.matchId === conv.matchId) ?? null;
+      const convMessages = Array.from(this.messages.values())
+        .filter((m) => m.conversationId === conv.id)
+        .sort((a, b) => {
+          const diff = b.createdAt.getTime() - a.createdAt.getTime();
+          return diff !== 0 ? diff : b.id.localeCompare(a.id);
+        });
       return {
         ...conv,
-        match: { status: match?.status ?? MatchStatus.ACTIVE },
+        aiCompanionEnabled: conv.aiCompanionEnabled ?? true,
+        lastAiMessageAt: conv.lastAiMessageAt ?? null,
+        match: {
+          ...(match ?? { status: MatchStatus.ACTIVE, effectiveMode: MatchMode.DATING }),
+          journey: journey
+            ? {
+                ...journey,
+                tiers: [],
+                summaries: [],
+              }
+            : null,
+        },
         participantA: { status: userA?.status ?? AccountStatus.ACTIVE },
         participantB: { status: userB?.status ?? AccountStatus.ACTIVE },
+        messages: convMessages.slice(0, 15).map((m) => ({
+          ...m,
+          senderType: m.senderType ?? (m.senderId ? 'USER' : 'AI_COMPANION'),
+        })),
+        _count: { messages: convMessages.length },
       };
     },
     count: async (args: { where: Record<string, unknown> }) => {
@@ -264,15 +297,57 @@ export class InMemoryChatPrismaMock {
         };
       });
     },
-    update: async (args: { where: { id: string }; data: { lastMessageAt?: Date } }) => {
+    update: async (args: {
+      where: { id: string };
+      data: { lastMessageAt?: Date; aiCompanionEnabled?: boolean; lastAiMessageAt?: Date | null };
+    }) => {
       const existing = this.conversations.get(args.where.id);
       if (!existing) throw new Error('Conversation not found');
       if (args.data.lastMessageAt !== undefined) {
         existing.lastMessageAt = args.data.lastMessageAt;
       }
-      return existing;
+      if (args.data.aiCompanionEnabled !== undefined) {
+        existing.aiCompanionEnabled = args.data.aiCompanionEnabled;
+      }
+      if (args.data.lastAiMessageAt !== undefined) {
+        existing.lastAiMessageAt = args.data.lastAiMessageAt;
+      }
+      return {
+        ...existing,
+        aiCompanionEnabled: existing.aiCompanionEnabled ?? true,
+        lastAiMessageAt: existing.lastAiMessageAt ?? null,
+      };
     },
   };
+
+  private matchesMessageOr(
+    m: MockChatMessage,
+    orConditions: Array<{
+      senderId?: null | { not: string };
+      createdAt?: Date | { lt: Date };
+      id?: { lt?: string; lte?: string };
+    }>,
+  ): boolean {
+    return orConditions.some((cond) => {
+      if ('senderId' in cond) {
+        if (cond.senderId === null) return m.senderId === null;
+        if (cond.senderId && typeof cond.senderId === 'object' && 'not' in cond.senderId) {
+          return m.senderId !== cond.senderId.not;
+        }
+      }
+      if (cond.createdAt instanceof Date) {
+        const sameTs = m.createdAt.getTime() === cond.createdAt.getTime();
+        if (!sameTs) return false;
+        if (cond.id?.lt !== undefined) return m.id < cond.id.lt;
+        if (cond.id?.lte !== undefined) return m.id <= cond.id.lte;
+        return false;
+      }
+      if (cond.createdAt && typeof cond.createdAt === 'object' && 'lt' in cond.createdAt) {
+        return m.createdAt.getTime() < cond.createdAt.lt.getTime();
+      }
+      return false;
+    });
+  }
 
   readonly message = {
     findMany: async (args: {
@@ -280,7 +355,11 @@ export class InMemoryChatPrismaMock {
         conversationId?: string | { in: string[] };
         senderId?: { not: string };
         readAt?: null;
-        OR?: Array<{ createdAt: Date | { lt: Date }; id?: { lt: string } }>;
+        OR?: Array<{
+          senderId?: null | { not: string };
+          createdAt?: Date | { lt: Date };
+          id?: { lt?: string };
+        }>;
       };
       take?: number;
     }) => {
@@ -298,18 +377,7 @@ export class InMemoryChatPrismaMock {
         rows = rows.filter((m) => m.readAt === null);
       }
       if (args.where.OR) {
-        rows = rows.filter((m) =>
-          args.where.OR!.some((cond) => {
-            if (cond.createdAt instanceof Date) {
-              return (
-                m.createdAt.getTime() === cond.createdAt.getTime() &&
-                cond.id?.lt !== undefined &&
-                m.id < cond.id.lt
-              );
-            }
-            return m.createdAt.getTime() < cond.createdAt.lt.getTime();
-          }),
-        );
+        rows = rows.filter((m) => this.matchesMessageOr(m, args.where.OR!));
       }
 
       rows.sort((a, b) => {
@@ -320,57 +388,73 @@ export class InMemoryChatPrismaMock {
       if (args.take !== undefined) {
         rows = rows.slice(0, args.take);
       }
-      return rows;
+      return rows.map((m) => ({
+        ...m,
+        senderType: m.senderType ?? (m.senderId ? 'USER' : 'AI_COMPANION'),
+      }));
     },
     findFirst: async (args: { where: { id: string; conversationId: string } }) => {
       const msg = this.messages.get(args.where.id);
       if (!msg || msg.conversationId !== args.where.conversationId) return null;
-      return msg;
+      return {
+        ...msg,
+        senderType: msg.senderType ?? (msg.senderId ? 'USER' : 'AI_COMPANION'),
+      };
     },
     create: async (args: {
-      data: { id: string; conversationId: string; senderId: string; body: string; createdAt: Date };
+      data: {
+        id: string;
+        conversationId: string;
+        senderId: string | null;
+        senderType?: 'USER' | 'AI_COMPANION';
+        body: string;
+        createdAt: Date;
+      };
     }) => {
+      const senderType = args.data.senderType ?? (args.data.senderId ? 'USER' : 'AI_COMPANION');
       const record: MockChatMessage = {
         id: args.data.id,
         conversationId: args.data.conversationId,
         senderId: args.data.senderId,
+        senderType,
         body: args.data.body,
         readAt: null,
         createdAt: args.data.createdAt,
       };
       this.messages.set(record.id, record);
-      return record;
+      return { ...record };
     },
     updateMany: async (args: {
       where: {
         conversationId: string;
-        senderId: { not: string };
+        senderId?: { not: string };
+        OR?: Array<{ senderId?: null | { not: string } }>;
+        AND?: Array<{
+          OR?: Array<{ createdAt: Date | { lt: Date }; id?: { lte: string } }>;
+        }>;
         readAt: null;
-        OR: Array<{ createdAt: Date | { lt: Date }; id?: { lte: string } }>;
       };
       data: { readAt: Date };
     }) => {
       let count = 0;
+      const cursorOr =
+        args.where.AND?.[0]?.OR ??
+        (args.where.OR as Array<{ createdAt?: Date | { lt: Date }; id?: { lte?: string } }> | undefined);
       for (const msg of this.messages.values()) {
-        if (
-          msg.conversationId === args.where.conversationId &&
-          msg.senderId !== args.where.senderId.not &&
-          msg.readAt === null
-        ) {
-          const matchesCursor = args.where.OR.some((cond) => {
-            if (cond.createdAt instanceof Date) {
-              return (
-                msg.createdAt.getTime() === cond.createdAt.getTime() &&
-                cond.id?.lte !== undefined &&
-                msg.id <= cond.id.lte
-              );
-            }
-            return msg.createdAt.getTime() < cond.createdAt.lt.getTime();
-          });
-          if (matchesCursor) {
-            msg.readAt = args.data.readAt;
-            count += 1;
+        if (msg.conversationId !== args.where.conversationId || msg.readAt !== null) {
+          continue;
+        }
+        if (args.where.senderId?.not && msg.senderId === args.where.senderId.not) {
+          continue;
+        }
+        if (args.where.OR && args.where.AND) {
+          if (!this.matchesMessageOr(msg, args.where.OR)) {
+            continue;
           }
+        }
+        if (!cursorOr || this.matchesMessageOr(msg, cursorOr)) {
+          msg.readAt = args.data.readAt;
+          count += 1;
         }
       }
       return { count };

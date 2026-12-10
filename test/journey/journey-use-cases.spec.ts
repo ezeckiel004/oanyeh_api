@@ -55,7 +55,7 @@ function buildQuestionsMap(): Map<number, PublishedQuestionRecord[]> {
   const map = new Map<number, PublishedQuestionRecord[]>();
   for (let tier = 1; tier <= 5; tier += 1) {
     const items: PublishedQuestionRecord[] = [];
-    for (let i = 1; i <= 5; i += 1) {
+    for (let i = 1; i <= 10; i += 1) {
       items.push({
         id: `q-${tier}-${i}`,
         code: `T${tier}_Q${i}`,
@@ -141,9 +141,11 @@ describe('Journey Use-Cases', () => {
       findJourneysForUser: jest.fn(),
       findTierProgressCounts: jest.fn(),
       findTierWithQuestionsAndProgress: jest.fn(),
+      findAdaptiveGenerationContext: jest.fn(),
     };
     questionRepo = {
       findPublishedQuestionsForTiers: jest.fn(),
+      saveGeneratedTierQuestions: jest.fn(),
     };
     profileReader = {
       findParticipantState: jest.fn(),
@@ -214,7 +216,7 @@ describe('Journey Use-Cases', () => {
       );
     });
 
-    it('initializes 5 tiers (tier 1 IN_PROGRESS, tiers 2..5 LOCKED) with 5 questions/tier and WITH_FAITH when both consent', async () => {
+    it('initializes 30 tiers (tier 1 IN_PROGRESS with 10 questions, tiers 2..30 LOCKED lazy AI) and WITH_FAITH when both consent', async () => {
       journeyRepo.findByMatchId.mockResolvedValue(null);
       const match: MatchSummaryRecord = {
         id: MATCH_ID,
@@ -272,20 +274,22 @@ describe('Journey Use-Cases', () => {
 
       const created = await useCase.execute({ matchId: MATCH_ID });
       expect(created.faithMode).toBe('WITH_FAITH');
-      expect(created.totalTiers).toBe(5);
+      expect(created.totalTiers).toBe(30);
 
       const persistedArg = unitOfWork.initializeJourneyForMatch.mock.calls[0][0];
-      expect(persistedArg.tiers).toHaveLength(5);
+      expect(persistedArg.tiers).toHaveLength(30);
       expect(persistedArg.tiers[0].status).toBe('IN_PROGRESS');
       expect(persistedArg.tiers[0].unlockedAt).toEqual(FIXED_NOW);
-      for (let idx = 1; idx < 5; idx += 1) {
+      expect(persistedArg.tiers[0].questionsCount).toBe(10);
+      expect(persistedArg.tiers[0].questions).toHaveLength(10);
+      expect(persistedArg.tiers[0].questions.map((q) => q.orderIndex)).toEqual([
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+      ]);
+      for (let idx = 1; idx < 30; idx += 1) {
         expect(persistedArg.tiers[idx].status).toBe('LOCKED');
         expect(persistedArg.tiers[idx].unlockedAt).toBeNull();
-      }
-      for (const tier of persistedArg.tiers) {
-        expect(tier.questionsCount).toBe(5);
-        expect(tier.questions).toHaveLength(5);
-        expect(tier.questions.map((q) => q.orderIndex)).toEqual([1, 2, 3, 4, 5]);
+        expect(persistedArg.tiers[idx].questionsCount).toBe(10);
+        expect(persistedArg.tiers[idx].questions).toHaveLength(0);
       }
     });
 
@@ -743,7 +747,7 @@ describe('Journey Use-Cases', () => {
       const useCase = new GetTierDetailUseCase(journeyRepo, profileReader);
       const res = await useCase.execute({ userId: USER_A, journeyId: JOURNEY_ID, tierNumber: 1 });
 
-      expect(res.totalQuestions).toBe(5);
+      expect(res.totalQuestions).toBe(10);
       expect(res.myAnsweredCount).toBe(1);
       expect(res.partnerAnsweredCount).toBe(2);
       expect(res.isRevealed).toBe(false);

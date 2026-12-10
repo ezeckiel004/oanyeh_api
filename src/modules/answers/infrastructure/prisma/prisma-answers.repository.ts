@@ -73,7 +73,7 @@ export class PrismaAnswersRepository implements IAnswersRepository {
                 tierNumber: tierNumber + 1,
               },
             },
-            select: { status: true },
+            select: { status: true, unlockedAt: true },
           })
         : Promise.resolve(null),
     ]);
@@ -83,6 +83,7 @@ export class PrismaAnswersRepository implements IAnswersRepository {
         journey,
         tier: null,
         nextTierStatus: null,
+        nextTierUnlockedAt: null,
         questions: [],
         answers: [],
         participantAState: null,
@@ -178,6 +179,7 @@ export class PrismaAnswersRepository implements IAnswersRepository {
       journey,
       tier,
       nextTierStatus: nextTierRow?.status ?? null,
+      nextTierUnlockedAt: nextTierRow?.unlockedAt ?? null,
       questions,
       answers,
       participantAState,

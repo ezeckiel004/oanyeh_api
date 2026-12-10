@@ -20,6 +20,8 @@ const CATEGORY_LABELS: Record<QuestionCategory, string> = {
   RELATIONSHIP_VISION: 'Vision de la relation',
   FAITH_AND_MEANING: 'Sens et spiritualité',
   FUTURE_PLANS: 'Projets d’avenir',
+  HUMOR_AND_FUN: 'Humour et légèreté',
+  SCENARIOS_AND_DILEMMAS: 'Scénarios et dilemmes',
 };
 
 const FRENCH_STOPWORDS = new Set([

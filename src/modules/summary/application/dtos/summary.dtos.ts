@@ -27,8 +27,8 @@ export interface TierSummaryOutput {
 export interface GenerateTierSummaryInput {
   journeyId: string;
   tierNumber: number;
-  tierProgressId: string;
-  summaryId: string;
+  tierProgressId?: string;
+  summaryId?: string;
   correlationId?: string;
 }
 

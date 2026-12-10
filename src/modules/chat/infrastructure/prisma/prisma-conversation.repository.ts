@@ -107,7 +107,7 @@ export class PrismaConversationRepository implements IConversationRepository {
       const unreadMessages = await this.prisma.message.findMany({
         where: {
           conversationId: { in: conversationIds },
-          senderId: { not: userId },
+          OR: [{ senderId: null }, { senderId: { not: userId } }],
           readAt: null,
         },
         select: {
@@ -150,6 +150,7 @@ export class PrismaConversationRepository implements IConversationRepository {
             id: rawLast.id,
             conversationId: rawLast.conversationId,
             senderId: rawLast.senderId,
+            senderType: rawLast.senderType ?? (rawLast.senderId ? 'USER' : 'AI_COMPANION'),
             body: rawLast.body,
             readAt: rawLast.readAt,
             createdAt: rawLast.createdAt,
@@ -236,6 +237,8 @@ export class PrismaConversationRepository implements IConversationRepository {
     participantAId: string;
     participantBId: string;
     isReadOnly: boolean;
+    aiCompanionEnabled?: boolean;
+    lastAiMessageAt?: Date | null;
     lastMessageAt: Date | null;
     createdAt: Date;
   }): ConversationRecord {
@@ -245,6 +248,8 @@ export class PrismaConversationRepository implements IConversationRepository {
       participantAId: row.participantAId,
       participantBId: row.participantBId,
       isReadOnly: row.isReadOnly,
+      aiCompanionEnabled: row.aiCompanionEnabled ?? true,
+      lastAiMessageAt: row.lastAiMessageAt ?? null,
       lastMessageAt: row.lastMessageAt,
       createdAt: row.createdAt,
     };

@@ -1,3 +1,4 @@
+import { IClock } from '../../../../shared/domain/ports/clock.port';
 import {
   AnswerJourneyNotFoundError,
   AnswerTierNotFoundError,
@@ -9,7 +10,13 @@ import { GetTierRevelationInput, TierRevelationOutput } from '../dtos/answers.dt
 import { AnswersViewMapper } from '../mappers/answers-view.mapper';
 
 export class GetTierRevelationUseCase {
-  constructor(private readonly answersRepo: IAnswersRepository) {}
+  constructor(
+    private readonly answersRepo: IAnswersRepository,
+    private readonly clock: IClock = {
+      now: () => new Date(),
+      todayUtcDateString: () => new Date().toISOString().slice(0, 10),
+    },
+  ) {}
 
   async execute(input: GetTierRevelationInput): Promise<TierRevelationOutput> {
     const userId = normalizeUuid(input.userId);
@@ -32,12 +39,14 @@ export class GetTierRevelationUseCase {
         journey: lookup.journey,
         tier: lookup.tier,
         nextTierStatus: lookup.nextTierStatus,
+        nextTierUnlockedAt: lookup.nextTierUnlockedAt ?? null,
         questions: lookup.questions,
         answers: lookup.answers,
         participantAState: lookup.participantAState,
         participantBState: lookup.participantBState,
       },
       userId,
+      this.clock.now(),
     );
 
     return AnswersViewMapper.toTierRevelationOutput(projected);

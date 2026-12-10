@@ -69,8 +69,17 @@ export class PublicPartnerProfileSummaryDto {
 }
 
 export class JourneyTierSummaryBadgeDto {
-  @ApiProperty({ minimum: 1, maximum: 5 })
+  @ApiProperty({ minimum: 1, maximum: 30 })
   tierNumber!: number;
+
+  @ApiProperty({ minimum: 1, maximum: 6 })
+  chapterNumber!: number;
+
+  @ApiProperty()
+  chapterTitle!: string;
+
+  @ApiProperty()
+  isAiGenerated!: boolean;
 
   @ApiProperty({ enum: TIER_STATUSES })
   status!: TierStatus;
@@ -110,10 +119,10 @@ export class JourneyListItemViewDto {
   @ApiProperty({ enum: JOURNEY_STATUSES })
   status!: JourneyStatus;
 
-  @ApiProperty({ minimum: 1, maximum: 5 })
+  @ApiProperty({ minimum: 1, maximum: 30 })
   currentTierNumber!: number;
 
-  @ApiProperty({ example: 5 })
+  @ApiProperty({ example: 30 })
   totalTiers!: number;
 
   @ApiProperty({ type: PublicPartnerProfileSummaryDto })
@@ -150,11 +159,23 @@ export class JourneyDetailResponseDto {
   @ApiProperty({ enum: JOURNEY_STATUSES })
   status!: JourneyStatus;
 
-  @ApiProperty({ minimum: 1, maximum: 5 })
+  @ApiProperty({ minimum: 1, maximum: 30 })
   currentTierNumber!: number;
 
-  @ApiProperty({ example: 5 })
+  @ApiProperty({ example: 30 })
   totalTiers!: number;
+
+  @ApiProperty({ minimum: 0 })
+  dailyTiersCompletedCount!: number;
+
+  @ApiProperty({ example: 2 })
+  dailyTierLimit!: number;
+
+  @ApiProperty()
+  dailyLimitReached!: boolean;
+
+  @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true })
+  nextTierAvailableAt!: string | null;
 
   @ApiProperty({ type: PublicPartnerProfileSummaryDto })
   partner!: PublicPartnerProfileSummaryDto;
@@ -241,6 +262,15 @@ export class TierDetailResponseDto {
 
   @ApiProperty()
   totalTiers!: number;
+
+  @ApiProperty({ minimum: 1, maximum: 6 })
+  chapterNumber!: number;
+
+  @ApiProperty()
+  chapterTitle!: string;
+
+  @ApiProperty()
+  isAiGenerated!: boolean;
 
   @ApiProperty({ enum: TIER_STATUSES })
   status!: TierStatus;

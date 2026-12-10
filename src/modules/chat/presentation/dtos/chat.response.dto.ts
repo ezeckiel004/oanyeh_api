@@ -1,8 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { FaithPreferenceType, RelationshipModeType } from '../../domain/entities/chat-types';
+import {
+  FaithPreferenceType,
+  MessageSenderType,
+  RelationshipModeType,
+} from '../../domain/entities/chat-types';
 
 const RELATIONSHIP_MODES: readonly RelationshipModeType[] = ['DATING', 'FRIENDSHIP', 'BOTH'];
 const FAITH_PREFERENCES: readonly FaithPreferenceType[] = ['WITH_FAITH', 'WITHOUT_FAITH'];
+const MESSAGE_SENDER_TYPES: readonly MessageSenderType[] = ['USER', 'AI_COMPANION'];
 
 export class ChatPagePaginationMetaDto {
   @ApiProperty()
@@ -66,6 +71,9 @@ export class MessageViewDto {
   @ApiProperty({ format: 'uuid' })
   senderId!: string;
 
+  @ApiProperty({ enum: MESSAGE_SENDER_TYPES })
+  senderType!: MessageSenderType;
+
   @ApiProperty()
   body!: string;
 
@@ -85,6 +93,9 @@ export class ConversationListItemViewDto {
 
   @ApiProperty()
   isReadOnly!: boolean;
+
+  @ApiProperty()
+  aiCompanionEnabled!: boolean;
 
   @ApiProperty()
   unreadCount!: number;
@@ -111,9 +122,20 @@ export class MessageCursorResponseDto {
   @ApiProperty({ type: [MessageViewDto] })
   items!: MessageViewDto[];
 
+  @ApiPropertyOptional()
+  aiCompanionEnabled?: boolean;
+
   @ApiPropertyOptional({ type: String, nullable: true })
   nextCursor!: string | null;
 
   @ApiProperty()
   hasMore!: boolean;
+}
+
+export class ToggleAiCompanionResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  conversationId!: string;
+
+  @ApiProperty()
+  aiCompanionEnabled!: boolean;
 }

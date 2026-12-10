@@ -10,6 +10,7 @@ import { ID_GENERATOR, IIdGenerator } from '../../../shared/domain/ports/id-gene
 import { PiiRedactingLogger } from '../../../shared/infrastructure/logging/pii-redacting.logger';
 import { PrismaService } from '../../../shared/infrastructure/prisma/prisma.service';
 import { QUEUE_NAMES } from '../../../shared/infrastructure/queues/queue-names';
+import { RedisService } from '../../../shared/infrastructure/redis/redis.service';
 import { GetTierRevelationUseCase } from '../application/use-cases/get-tier-revelation.use-case';
 import { SubmitAnswerUseCase } from '../application/use-cases/submit-answer.use-case';
 import { IAnswersRepository } from '../domain/ports/answers-repository.port';
@@ -41,9 +42,9 @@ import { PrismaAnswersRepository } from './prisma/prisma-answers.repository';
     },
     {
       provide: SUMMARY_JOB_PRODUCER,
-      inject: [getQueueToken(QUEUE_NAMES.SUMMARY_GENERATION), PiiRedactingLogger],
-      useFactory: (summaryQueue: Queue, logger: PiiRedactingLogger) =>
-        new BullMqSummaryJobProducer(summaryQueue, logger),
+      inject: [getQueueToken(QUEUE_NAMES.SUMMARY_GENERATION), PiiRedactingLogger, RedisService],
+      useFactory: (summaryQueue: Queue, logger: PiiRedactingLogger, redisService: RedisService) =>
+        new BullMqSummaryJobProducer(summaryQueue, logger, redisService),
     },
     {
       provide: SubmitAnswerUseCase,
@@ -64,8 +65,9 @@ import { PrismaAnswersRepository } from './prisma/prisma-answers.repository';
     },
     {
       provide: GetTierRevelationUseCase,
-      inject: [ANSWERS_REPOSITORY],
-      useFactory: (answersRepo: IAnswersRepository) => new GetTierRevelationUseCase(answersRepo),
+      inject: [ANSWERS_REPOSITORY, CLOCK_PORT],
+      useFactory: (answersRepo: IAnswersRepository, clock: IClock) =>
+        new GetTierRevelationUseCase(answersRepo, clock),
     },
   ],
   exports: [ANSWERS_REPOSITORY, SubmitAnswerUseCase, GetTierRevelationUseCase],

@@ -1,10 +1,16 @@
 import { CursorPaginationMeta, PagePaginationMeta } from '../../../../shared/domain/pagination';
-import { FaithPreferenceType, RelationshipModeType } from '../../domain/entities/chat-types';
+import {
+  AiChatPromptKind,
+  FaithPreferenceType,
+  MessageSenderType,
+  RelationshipModeType,
+} from '../../domain/entities/chat-types';
 
 export interface MessageViewOutput {
   messageId: string;
   conversationId: string;
   senderId: string;
+  senderType: MessageSenderType;
   body: string;
   readAt: string | null;
   createdAt: string;
@@ -29,6 +35,7 @@ export interface ConversationListItemOutput {
   conversationId: string;
   matchId: string;
   isReadOnly: boolean;
+  aiCompanionEnabled: boolean;
   unreadCount: number;
   lastMessage: MessageViewOutput | null;
   lastMessageAt: string | null;
@@ -55,8 +62,27 @@ export interface ListMessagesInput {
 
 export interface ListMessagesOutput {
   items: MessageViewOutput[];
+  aiCompanionEnabled?: boolean;
   nextCursor: string | null;
   hasMore: boolean;
+}
+
+export interface TriggerAiPromptInput {
+  userId: string;
+  conversationId: string;
+  promptKind: AiChatPromptKind;
+  userPrompt?: string | null;
+}
+
+export interface ToggleAiCompanionInput {
+  userId: string;
+  conversationId: string;
+  enabled: boolean;
+}
+
+export interface ToggleAiCompanionOutput {
+  conversationId: string;
+  aiCompanionEnabled: boolean;
 }
 
 export interface SendMessageInput {

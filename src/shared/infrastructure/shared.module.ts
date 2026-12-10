@@ -10,6 +10,7 @@ import { RolesGuard } from './auth/roles.guard';
 import { EventEmitterDomainEventBus } from './events/event-emitter-domain-event-bus';
 import { GlobalExceptionFilter } from './filters/global-exception.filter';
 import { HealthModule } from './health/health.module';
+import { LlmJsonClient } from './ai/llm-json.client';
 import { PiiRedactingLogger } from './logging/pii-redacting.logger';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
@@ -37,6 +38,7 @@ import { UuidIdGenerator } from './system/uuid-id-generator';
     HealthModule,
   ],
   providers: [
+    LlmJsonClient,
     PiiRedactingLogger,
     GlobalExceptionFilter,
     JwtAccessGuard,
@@ -60,6 +62,7 @@ import { UuidIdGenerator } from './system/uuid-id-generator';
     PrismaModule,
     RedisModule,
     HealthModule,
+    LlmJsonClient,
     PiiRedactingLogger,
     GlobalExceptionFilter,
     JwtAccessGuard,

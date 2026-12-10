@@ -5,6 +5,7 @@ import {
   TierStatus,
 } from '../entities/journey-types';
 import {
+  DailyTierLimitReachedError,
   InsufficientPublishedQuestionsError,
   JourneyParticipantForbiddenError,
   TierLockedError,
@@ -27,7 +28,8 @@ export interface InitialTierSpec {
 
 /**
  * Pure domain policy governing R2 sequential tier access, participant ownership,
- * and initial 5-tier structure (tier 1 IN_PROGRESS, tiers 2..5 LOCKED, >= 5 questions/tier).
+ * and 30-tier adaptive progression (tier 1 IN_PROGRESS with 10 initial questions,
+ * tiers 2..30 LOCKED and generated adaptively after each previous tier completes).
  */
 export class TierAccessPolicy {
   static readonly TOTAL_TIERS = TOTAL_TIERS;
@@ -52,10 +54,18 @@ export class TierAccessPolicy {
   }
 
   static assertTierAccessible(
-    tier: Pick<JourneyTierProgressRecord, 'tierNumber' | 'status'>,
+    tier: Pick<JourneyTierProgressRecord, 'tierNumber' | 'status' | 'unlockedAt'>,
+    nowUtc: Date = new Date(),
   ): void {
     if (tier.status === 'LOCKED') {
       throw new TierLockedError(tier.tierNumber);
+    }
+    if (
+      tier.status === 'IN_PROGRESS' &&
+      tier.unlockedAt &&
+      tier.unlockedAt.getTime() > nowUtc.getTime()
+    ) {
+      throw new DailyTierLimitReachedError(tier.tierNumber, tier.unlockedAt);
     }
   }
 
@@ -74,9 +84,10 @@ export class TierAccessPolicy {
 
   static assertSufficientPublishedQuestions(
     questionsByTier: ReadonlyMap<number, readonly PublishedQuestionRecord[]>,
-    requiredPerTier = MIN_QUESTIONS_PER_TIER,
+    requiredPerTier = DEFAULT_QUESTIONS_PER_TIER,
+    tiersToCheck: readonly number[] = [MIN_TIER_NUMBER],
   ): void {
-    for (let tierNumber = MIN_TIER_NUMBER; tierNumber <= MAX_TIER_NUMBER; tierNumber += 1) {
+    for (const tierNumber of tiersToCheck) {
       const tierQuestions = questionsByTier.get(tierNumber) ?? [];
       const validDualVariantQuestions = tierQuestions.filter(
         (q) =>

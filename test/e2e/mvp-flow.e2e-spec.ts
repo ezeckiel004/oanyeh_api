@@ -126,7 +126,7 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
 
   beforeEach(() => {
     prismaMock.reset();
-    prismaMock.seedPublishedQuestions([1, 2, 3, 4, 5], 5);
+    prismaMock.seedPublishedQuestions([1, 2, 3, 4, 5], 10);
     sentEmails.length = 0;
     enqueuedSummaryJobs.length = 0;
     jest.clearAllMocks();
@@ -418,17 +418,17 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
     const journeyId = decisionB.body.journeyId as string;
     const conversationId = decisionB.body.conversationId as string;
 
-    // Verify DuoJourney initialized with 5 tiers (D1) and WITHOUT_FAITH (R3 mixed duo)
+    // Verify DuoJourney initialized with 30 tiers and WITHOUT_FAITH (R3 mixed duo)
     const journeyDetail = await request(server)
       .get(`/api/v1/journeys/${journeyId}`)
       .set('Authorization', `Bearer ${alice.accessToken}`)
       .expect(200);
     expect(journeyDetail.body.faithMode).toBe('WITHOUT_FAITH');
-    expect(journeyDetail.body.totalTiers).toBe(5);
+    expect(journeyDetail.body.totalTiers).toBe(30);
     expect(journeyDetail.body.currentTierNumber).toBe(1);
-    expect(journeyDetail.body.tiers).toHaveLength(5);
+    expect(journeyDetail.body.tiers).toHaveLength(30);
     expect(journeyDetail.body.tiers[0].status).toBe('IN_PROGRESS');
-    expect(journeyDetail.body.tiers[0].questionsCount).toBe(5);
+    expect(journeyDetail.body.tiers[0].questionsCount).toBe(10);
     expect(journeyDetail.body.tiers[1].status).toBe('LOCKED');
 
     // Verify Conversation open immediately at match (D5)
@@ -483,8 +483,9 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
       .get(`/api/v1/conversations/${conversationId}/messages`)
       .set('Authorization', `Bearer ${bob.accessToken}`)
       .expect(200);
-    expect(bobMessagesRes.body.items).toHaveLength(1);
+    expect(bobMessagesRes.body.items).toHaveLength(2);
     expect(bobMessagesRes.body.items[0].body).toBe(aliceMessageBody);
+    expect(bobMessagesRes.body.items[1].senderType).toBe('AI_COMPANION');
 
     await request(server)
       .post(`/api/v1/conversations/${conversationId}/read`)
@@ -514,7 +515,7 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
       .get(`/api/v1/journeys/${journeyId}/tiers/1`)
       .set('Authorization', `Bearer ${alice.accessToken}`)
       .expect(200);
-    expect(tier1AliceInitial.body.questions).toHaveLength(5);
+    expect(tier1AliceInitial.body.questions).toHaveLength(10);
     expect(collectObjectKeys(tier1AliceInitial.body).has('partnerAnswer')).toBe(false);
 
     interface TierQuestionItem {
@@ -603,8 +604,8 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
       ),
     ).toBe(true);
 
-    // Bob answers 4/5 questions -> still 403 TIER_NOT_REVEALED for both A & B, tier 2 still LOCKED
-    for (let i = 0; i < 4; i += 1) {
+    // Bob answers 9/10 questions -> still 403 TIER_NOT_REVEALED for both A & B, tier 2 still LOCKED
+    for (let i = 0; i < 9; i += 1) {
       const res4 = await request(server)
         .post(
           `/api/v1/journeys/${journeyId}/tiers/1/questions/${questions[i].journeyQuestionId}/answer`,
@@ -644,13 +645,13 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
         expect(res.body.errorCode).toBe('TIER_LOCKED');
       });
 
-    // Bob answers the 5th question -> justRevealed: true, tier 2 unlocked IN_PROGRESS
+    // Bob answers the 10th question -> justRevealed: true, tier 2 unlocked IN_PROGRESS
     const res5 = await request(server)
       .post(
-        `/api/v1/journeys/${journeyId}/tiers/1/questions/${questions[4].journeyQuestionId}/answer`,
+        `/api/v1/journeys/${journeyId}/tiers/1/questions/${questions[9].journeyQuestionId}/answer`,
       )
       .set('Authorization', `Bearer ${bob.accessToken}`)
-      .send(bobAnswerPayloads[4])
+      .send(bobAnswerPayloads[9])
       .expect(201);
 
     expect(res5.body.justRevealed).toBe(true);
@@ -667,25 +668,25 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
       bobSocket.waitForEvent('journey.tier_revealed'),
     ]);
 
-    // GET /revelation = 200 with all 5 pairs of answers A & B
+    // GET /revelation = 200 with all 10 pairs of answers A & B
     const aliceRevelation = await request(server)
       .get(`/api/v1/journeys/${journeyId}/tiers/1/revelation`)
       .set('Authorization', `Bearer ${alice.accessToken}`)
       .expect(200);
-    expect(aliceRevelation.body.items).toHaveLength(5);
-    expect(aliceRevelation.body.items[4].myAnswer.textResponse).toBe("Secret d'Alice question 5");
-    expect(aliceRevelation.body.items[4].partnerAnswer.textResponse).toBe(
-      'Secret de Bob question 5',
+    expect(aliceRevelation.body.items).toHaveLength(10);
+    expect(aliceRevelation.body.items[9].myAnswer.textResponse).toBe("Secret d'Alice question 10");
+    expect(aliceRevelation.body.items[9].partnerAnswer.textResponse).toBe(
+      'Secret de Bob question 10',
     );
 
     const bobRevelation = await request(server)
       .get(`/api/v1/journeys/${journeyId}/tiers/1/revelation`)
       .set('Authorization', `Bearer ${bob.accessToken}`)
       .expect(200);
-    expect(bobRevelation.body.items).toHaveLength(5);
-    expect(bobRevelation.body.items[4].myAnswer.textResponse).toBe('Secret de Bob question 5');
-    expect(bobRevelation.body.items[4].partnerAnswer.textResponse).toBe(
-      "Secret d'Alice question 5",
+    expect(bobRevelation.body.items).toHaveLength(10);
+    expect(bobRevelation.body.items[9].myAnswer.textResponse).toBe('Secret de Bob question 10');
+    expect(bobRevelation.body.items[9].partnerAnswer.textResponse).toBe(
+      "Secret d'Alice question 10",
     );
 
     // R2: Tier 2 is now IN_PROGRESS and accessible, Tier 3 remains LOCKED
@@ -765,7 +766,7 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
     expect(aliceExport.body.account.id).toBe(alice.userId);
     expect(aliceExport.body.account.email).toBe('alice@exemple.fr');
     expect(aliceExport.body.profile.displayName).toBe('Alice');
-    expect(aliceExport.body.ownAnswers).toHaveLength(5);
+    expect(aliceExport.body.ownAnswers).toHaveLength(10);
     expect(aliceExport.body.ownMessages).toHaveLength(1);
     expect(aliceExport.body.ownMessages[0].body).toBe(aliceMessageBody);
 
@@ -781,7 +782,7 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
       .expect(200);
 
     expect(bobExport.body.account.id).toBe(bob.userId);
-    expect(bobExport.body.ownAnswers).toHaveLength(5);
+    expect(bobExport.body.ownAnswers).toHaveLength(10);
     expect(bobExport.body.ownMessages).toHaveLength(1);
     expect(bobExport.body.ownMessages[0].body).toBe(bobMessageBody);
 

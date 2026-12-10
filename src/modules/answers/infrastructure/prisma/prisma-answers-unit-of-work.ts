@@ -21,7 +21,7 @@ import {
   SubmitAnswerTxInput,
   SubmitAnswerTxOutcome,
 } from '../../domain/ports/answers-unit-of-work.port';
-import { normalizeUuid } from '../../domain/value-objects/answer-values.vo';
+import { DAILY_TIER_LIMIT, normalizeUuid } from '../../domain/value-objects/answer-values.vo';
 
 export class PrismaAnswersUnitOfWork implements IAnswersUnitOfWork {
   constructor(private readonly prisma: PrismaService) {}
@@ -163,6 +163,7 @@ export class PrismaAnswersUnitOfWork implements IAnswersUnitOfWork {
         authorUserId,
         targetQuestion.id,
         existingAnswers,
+        input.submittedAt,
       );
 
       const effectiveFaithMode = await this.resolveEffectiveFaithMode(tx, journey, tier.status);
@@ -223,6 +224,7 @@ export class PrismaAnswersUnitOfWork implements IAnswersUnitOfWork {
 
       let nextTierUnlocked = false;
       let unlockedTierNumber: number | null = null;
+      let nextTierAvailableAt: Date | null = null;
       let journeyCompleted = false;
       let summaryId: string | null = null;
       let finalTierStatus: TierStatus = tier.status;
@@ -242,6 +244,39 @@ export class PrismaAnswersUnitOfWork implements IAnswersUnitOfWork {
 
         if (tier.tierNumber < journey.totalTiers) {
           const nextTierNum = tier.tierNumber + 1;
+          const utcDayStart = new Date(
+            Date.UTC(
+              input.submittedAt.getUTCFullYear(),
+              input.submittedAt.getUTCMonth(),
+              input.submittedAt.getUTCDate(),
+              0,
+              0,
+              0,
+              0,
+            ),
+          );
+          const completedTodayCount = await tx.journeyTierProgress.count({
+            where: {
+              journeyId: journey.id,
+              status: 'COMPLETED',
+              completedAt: { gte: utcDayStart },
+            },
+          });
+
+          const dailyLimitReached = completedTodayCount >= DAILY_TIER_LIMIT;
+          const nextMidnight = new Date(
+            Date.UTC(
+              input.submittedAt.getUTCFullYear(),
+              input.submittedAt.getUTCMonth(),
+              input.submittedAt.getUTCDate() + 1,
+              0,
+              0,
+              0,
+              0,
+            ),
+          );
+          const nextUnlockedAt = dailyLimitReached ? nextMidnight : input.submittedAt;
+
           await tx.journeyTierProgress.updateMany({
             where: {
               journeyId: journey.id,
@@ -250,7 +285,7 @@ export class PrismaAnswersUnitOfWork implements IAnswersUnitOfWork {
             },
             data: {
               status: 'IN_PROGRESS',
-              unlockedAt: input.submittedAt,
+              unlockedAt: nextUnlockedAt,
             },
           });
 
@@ -261,8 +296,9 @@ export class PrismaAnswersUnitOfWork implements IAnswersUnitOfWork {
             },
           });
 
-          nextTierUnlocked = true;
-          unlockedTierNumber = nextTierNum;
+          nextTierUnlocked = !dailyLimitReached;
+          unlockedTierNumber = dailyLimitReached ? null : nextTierNum;
+          nextTierAvailableAt = dailyLimitReached ? nextMidnight : null;
         } else {
           await tx.duoJourney.update({
             where: { id: journey.id },
@@ -312,6 +348,7 @@ export class PrismaAnswersUnitOfWork implements IAnswersUnitOfWork {
         justRevealed,
         nextTierUnlocked,
         unlockedTierNumber,
+        nextTierAvailableAt,
         journeyCompleted,
         summaryId,
         revealedAt,

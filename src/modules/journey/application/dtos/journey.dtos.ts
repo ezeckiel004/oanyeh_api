@@ -52,6 +52,9 @@ export interface PublicPartnerProfileSummaryOutput {
 
 export interface JourneyTierSummaryBadgeOutput {
   tierNumber: number;
+  chapterNumber: number;
+  chapterTitle: string;
+  isAiGenerated: boolean;
   status: TierStatus;
   questionsCount: number;
   myAnsweredCount: number;
@@ -87,6 +90,10 @@ export interface JourneyDetailOutput {
   status: JourneyStatus;
   currentTierNumber: number;
   totalTiers: number;
+  dailyTiersCompletedCount: number;
+  dailyTierLimit: number;
+  dailyLimitReached: boolean;
+  nextTierAvailableAt: string | null;
   partner: PublicPartnerProfileSummaryOutput;
   tiers: JourneyTierSummaryBadgeOutput[];
   startedAt: string;
@@ -129,6 +136,9 @@ export interface TierDetailOutput {
   journeyId: string;
   tierNumber: number;
   totalTiers: number;
+  chapterNumber: number;
+  chapterTitle: string;
+  isAiGenerated: boolean;
   status: TierStatus;
   isRevealed: boolean;
   myAnsweredCount: number;

@@ -171,7 +171,7 @@ describe('Journey Module HTTP Integration (/api/v1/journeys*)', () => {
 
   beforeEach(() => {
     prismaMock.reset();
-    prismaMock.seedPublishedQuestions([1, 2, 3, 4, 5], 5);
+    prismaMock.seedPublishedQuestions([1, 2, 3, 4, 5], 10);
   });
 
   it('rejects unauthenticated requests with 401 across all journey endpoints', async () => {
@@ -181,7 +181,7 @@ describe('Journey Module HTTP Integration (/api/v1/journeys*)', () => {
     await request(app.getHttpServer()).get(`/api/v1/journeys/${MATCH_ID}/tiers/1`).expect(401);
   });
 
-  it('initializes 5 tiers (1 IN_PROGRESS, 2..5 LOCKED, >=5 questions/tier) idempotently on MatchCreatedEvent', async () => {
+  it('initializes 30 tiers (1 IN_PROGRESS with 10 questions, 2..30 LOCKED) idempotently on MatchCreatedEvent', async () => {
     seedUser(SARAH_ID, 'Sarah', FaithPreference.WITH_FAITH, true);
     seedUser(DAVID_ID, 'David', FaithPreference.WITH_FAITH, true);
     seedMatch(MATCH_ID, SARAH_ID, DAVID_ID);
@@ -200,7 +200,7 @@ describe('Journey Module HTTP Integration (/api/v1/journeys*)', () => {
 
     expect(prismaMock.duoJourneys.size).toBe(1);
     const createdJourney = Array.from(prismaMock.duoJourneys.values())[0];
-    expect(createdJourney.totalTiers).toBe(5);
+    expect(createdJourney.totalTiers).toBe(30);
     expect(createdJourney.faithMode).toBe('WITH_FAITH');
     expect(createdJourney.currentTierNumber).toBe(1);
 
@@ -225,15 +225,15 @@ describe('Journey Module HTTP Integration (/api/v1/journeys*)', () => {
       .set('Authorization', authHeader(DAVID_ID))
       .expect(200);
 
-    expect(detailRes.body.totalTiers).toBe(5);
-    expect(detailRes.body.tiers).toHaveLength(5);
+    expect(detailRes.body.totalTiers).toBe(30);
+    expect(detailRes.body.tiers).toHaveLength(30);
     expect(detailRes.body.tiers[0].tierNumber).toBe(1);
     expect(detailRes.body.tiers[0].status).toBe('IN_PROGRESS');
-    expect(detailRes.body.tiers[0].questionsCount).toBeGreaterThanOrEqual(5);
-    for (let idx = 1; idx < 5; idx += 1) {
+    expect(detailRes.body.tiers[0].questionsCount).toBe(10);
+    for (let idx = 1; idx < 30; idx += 1) {
       expect(detailRes.body.tiers[idx].tierNumber).toBe(idx + 1);
       expect(detailRes.body.tiers[idx].status).toBe('LOCKED');
-      expect(detailRes.body.tiers[idx].questionsCount).toBeGreaterThanOrEqual(5);
+      expect(detailRes.body.tiers[idx].questionsCount).toBe(10);
     }
 
     const tier1Res = await request(app.getHttpServer())
@@ -243,8 +243,8 @@ describe('Journey Module HTTP Integration (/api/v1/journeys*)', () => {
 
     expect(tier1Res.body.tierNumber).toBe(1);
     expect(tier1Res.body.status).toBe('IN_PROGRESS');
-    expect(tier1Res.body.totalQuestions).toBe(5);
-    expect(tier1Res.body.questions).toHaveLength(5);
+    expect(tier1Res.body.totalQuestions).toBe(10);
+    expect(tier1Res.body.questions).toHaveLength(10);
     expect(tier1Res.body.questions[0].promptText).toContain('[FOI]');
   });
 
@@ -260,7 +260,7 @@ describe('Journey Module HTTP Integration (/api/v1/journeys*)', () => {
 
     expect(byMatchRes.body.faithMode).toBe('WITHOUT_FAITH');
     expect(byMatchRes.body.mode).toBe('FRIENDSHIP');
-    expect(byMatchRes.body.tiers).toHaveLength(5);
+    expect(byMatchRes.body.tiers).toHaveLength(30);
 
     const tier1Res = await request(app.getHttpServer())
       .get(`/api/v1/journeys/${byMatchRes.body.journeyId}/tiers/1`)
@@ -310,7 +310,7 @@ describe('Journey Module HTTP Integration (/api/v1/journeys*)', () => {
     expect(forbiddenTier2.body.errorCode).toBe('FORBIDDEN');
   });
 
-  it('blocks access to locked tier 2..5 with 403 TIER_LOCKED (R2) and validates tierNumber bounds', async () => {
+  it('blocks access to locked tier 2..30 with 403 TIER_LOCKED (R2) and validates tierNumber bounds', async () => {
     seedUser(SARAH_ID, 'Sarah', FaithPreference.WITHOUT_FAITH, false);
     seedUser(DAVID_ID, 'David', FaithPreference.WITHOUT_FAITH, false);
     seedMatch(MATCH_ID, SARAH_ID, DAVID_ID);
@@ -322,7 +322,7 @@ describe('Journey Module HTTP Integration (/api/v1/journeys*)', () => {
 
     const journeyId = res.body.journeyId as string;
 
-    for (const lockedTier of [2, 3, 4, 5]) {
+    for (const lockedTier of [2, 3, 5, 15, 30]) {
       const lockedRes = await request(app.getHttpServer())
         .get(`/api/v1/journeys/${journeyId}/tiers/${lockedTier}`)
         .set('Authorization', authHeader(SARAH_ID))
@@ -336,7 +336,7 @@ describe('Journey Module HTTP Integration (/api/v1/journeys*)', () => {
       .expect(400);
 
     await request(app.getHttpServer())
-      .get(`/api/v1/journeys/${journeyId}/tiers/6`)
+      .get(`/api/v1/journeys/${journeyId}/tiers/31`)
       .set('Authorization', authHeader(SARAH_ID))
       .expect(400);
 
@@ -416,8 +416,8 @@ describe('Journey Module HTTP Integration (/api/v1/journeys*)', () => {
 
     expect(tierRes.body.isRevealed).toBe(true);
     expect(tierRes.body.summaryAvailable).toBe(true);
-    expect(tierRes.body.myAnsweredCount).toBe(5);
-    expect(tierRes.body.partnerAnsweredCount).toBe(5);
+    expect(tierRes.body.myAnsweredCount).toBe(10);
+    expect(tierRes.body.partnerAnsweredCount).toBe(10);
     expect(tierRes.body.questions[0].partnerHasAnswered).toBe(true);
     expect(tierRes.body.questions[0].myAnswer.textResponse).toBe(SARAH_OWN_TEXT);
     expect(tierRes.body.questions[0].myAnswer.selectedOptionKey).toBe('OPTION_1');

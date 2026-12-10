@@ -44,14 +44,14 @@ describe('TierAccessPolicy (R2) & TierNumber VO', () => {
   });
 
   describe('assertValidTierNumber', () => {
-    it('accepts integers 1 through 5', () => {
-      for (const n of [1, 2, 3, 4, 5]) {
+    it('accepts integers 1 through 30', () => {
+      for (const n of [1, 2, 5, 15, 30]) {
         expect(TierAccessPolicy.assertValidTierNumber(n).value).toBe(n);
       }
     });
 
     it('rejects out-of-range or non-integer tier numbers', () => {
-      for (const bad of [0, -1, 6, 1.5, Number.NaN]) {
+      for (const bad of [0, -1, 31, 1.5, Number.NaN]) {
         expect(() => TierAccessPolicy.assertValidTierNumber(bad)).toThrow(InvalidTierNumberError);
       }
     });
@@ -92,16 +92,28 @@ describe('TierAccessPolicy (R2) & TierNumber VO', () => {
   describe('assertTierAccessible', () => {
     it('allows IN_PROGRESS and COMPLETED tiers', () => {
       expect(() =>
-        TierAccessPolicy.assertTierAccessible({ tierNumber: 1, status: 'IN_PROGRESS' }),
+        TierAccessPolicy.assertTierAccessible({
+          tierNumber: 1,
+          status: 'IN_PROGRESS',
+          unlockedAt: new Date('2026-11-28T10:00:00.000Z'),
+        }),
       ).not.toThrow();
       expect(() =>
-        TierAccessPolicy.assertTierAccessible({ tierNumber: 1, status: 'COMPLETED' }),
+        TierAccessPolicy.assertTierAccessible({
+          tierNumber: 1,
+          status: 'COMPLETED',
+          unlockedAt: new Date('2026-11-28T10:00:00.000Z'),
+        }),
       ).not.toThrow();
     });
 
     it('throws TierLockedError (403 TIER_LOCKED) when status is LOCKED', () => {
       try {
-        TierAccessPolicy.assertTierAccessible({ tierNumber: 2, status: 'LOCKED' });
+        TierAccessPolicy.assertTierAccessible({
+          tierNumber: 2,
+          status: 'LOCKED',
+          unlockedAt: null,
+        });
         fail('Expected TierLockedError');
       } catch (err) {
         expect(err).toBeInstanceOf(TierLockedError);
@@ -112,54 +124,47 @@ describe('TierAccessPolicy (R2) & TierNumber VO', () => {
   });
 
   describe('buildInitialTiersPlan', () => {
-    it('initializes tier 1 as IN_PROGRESS with unlockedAt and tiers 2..5 as LOCKED', () => {
+    it('initializes tier 1 as IN_PROGRESS with unlockedAt and tiers 2..30 as LOCKED', () => {
       const now = new Date('2026-11-28T10:00:00.000Z');
       const plan = TierAccessPolicy.buildInitialTiersPlan(now);
 
-      expect(plan).toHaveLength(5);
+      expect(plan).toHaveLength(30);
       expect(plan[0]).toEqual({ tierNumber: 1, status: 'IN_PROGRESS', unlockedAt: now });
-      for (let i = 1; i < 5; i += 1) {
+      for (let i = 1; i < 30; i += 1) {
         expect(plan[i]).toEqual({ tierNumber: i + 1, status: 'LOCKED', unlockedAt: null });
       }
     });
   });
 
   describe('assertSufficientPublishedQuestions', () => {
-    it('passes when all 5 tiers have >= 5 dual-variant published questions', () => {
+    it('passes when tier 1 has >= 10 dual-variant published questions', () => {
       const map = new Map<number, PublishedQuestionRecord[]>();
-      for (let tier = 1; tier <= 5; tier += 1) {
-        map.set(
-          tier,
-          [1, 2, 3, 4, 5].map((idx) => makeDualVariantQuestion(tier, idx)),
-        );
-      }
+      map.set(
+        1,
+        Array.from({ length: 10 }, (_, idx) => makeDualVariantQuestion(1, idx + 1)),
+      );
 
-      expect(() => TierAccessPolicy.assertSufficientPublishedQuestions(map, 5)).not.toThrow();
+      expect(() => TierAccessPolicy.assertSufficientPublishedQuestions(map, 10, [1])).not.toThrow();
     });
 
-    it('throws InsufficientPublishedQuestionsError when any tier has fewer than 5 valid questions', () => {
+    it('throws InsufficientPublishedQuestionsError when required tier has fewer than 10 valid questions', () => {
       const map = new Map<number, PublishedQuestionRecord[]>();
-      for (let tier = 1; tier <= 5; tier += 1) {
-        map.set(
-          tier,
-          [1, 2, 3, 4, 5].map((idx) => makeDualVariantQuestion(tier, idx)),
-        );
-      }
-      // Remove WITHOUT_FAITH variant from one question in tier 3
-      const tier3 = map.get(3)!;
-      tier3[4] = {
-        ...tier3[4],
-        variants: tier3[4].variants.filter((v) => v.faithMode === 'WITH_FAITH'),
+      const tier1 = Array.from({ length: 10 }, (_, idx) => makeDualVariantQuestion(1, idx + 1));
+      // Remove WITHOUT_FAITH variant from one question in tier 1
+      tier1[4] = {
+        ...tier1[4],
+        variants: tier1[4].variants.filter((v) => v.faithMode === 'WITH_FAITH'),
       };
+      map.set(1, tier1);
 
-      expect(() => TierAccessPolicy.assertSufficientPublishedQuestions(map, 5)).toThrow(
+      expect(() => TierAccessPolicy.assertSufficientPublishedQuestions(map, 10, [1])).toThrow(
         InsufficientPublishedQuestionsError,
       );
     });
 
     it('throws InsufficientPublishedQuestionsError when a tier is missing from map', () => {
       const map = new Map<number, PublishedQuestionRecord[]>();
-      expect(() => TierAccessPolicy.assertSufficientPublishedQuestions(map, 5)).toThrow(
+      expect(() => TierAccessPolicy.assertSufficientPublishedQuestions(map, 10, [1])).toThrow(
         InsufficientPublishedQuestionsError,
       );
     });

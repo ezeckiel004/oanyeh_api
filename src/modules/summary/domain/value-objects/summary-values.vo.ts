@@ -1,7 +1,7 @@
 import { ValidationDomainError } from '../../../../shared/domain/domain-error';
 
 export const MIN_SUMMARY_TIER_NUMBER = 1;
-export const MAX_SUMMARY_TIER_NUMBER = 5;
+export const MAX_SUMMARY_TIER_NUMBER = 30;
 export const MIN_CONVERGENCE_PERCENTAGE = 0;
 export const MAX_CONVERGENCE_PERCENTAGE = 100;
 export const MAX_HEADLINE_LENGTH = 120;

@@ -20,6 +20,7 @@ import { GeminiSummaryAdapter } from './adapters/gemini-summary.adapter';
 import { HeuristicSummaryAdapter } from './adapters/heuristic-summary.adapter';
 import { OpenAiSummaryAdapter } from './adapters/openai-summary.adapter';
 import { PrismaSummaryRepository } from './prisma/prisma-summary.repository';
+import { SummaryDomainEventListener } from './processors/summary-domain-event.listener';
 import { SummaryGenerationProcessor } from './processors/summary-generation.processor';
 import { AI_SUMMARY_PORT, HEURISTIC_SUMMARY_PORT, SUMMARY_REPOSITORY } from './summary.tokens';
 
@@ -102,14 +103,18 @@ import { AI_SUMMARY_PORT, HEURISTIC_SUMMARY_PORT, SUMMARY_REPOSITORY } from './s
         logger: PiiRedactingLogger,
         redisService: RedisService,
       ): SummaryGenerationProcessor | null => {
+        const client =
+          typeof redisService?.getClient === 'function' ? redisService.getClient() : null;
         const hasLiveRedisClient =
-          typeof redisService?.getClient === 'function' && redisService.getClient() !== null;
+          client !== null &&
+          (typeof client.status !== 'string' || client.status === 'ready');
         if (!hasLiveRedisClient) {
           return null;
         }
         return new SummaryGenerationProcessor(generateTierSummaryUseCase, logger);
       },
     },
+    SummaryDomainEventListener,
   ],
   exports: [
     SUMMARY_REPOSITORY,

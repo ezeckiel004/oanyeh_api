@@ -521,6 +521,7 @@ describe('Chat Module HTTP + WebSocket Integration (/api/v1/conversations* & /re
       conversationId: CONV_ID,
       clientMessageId: clientMsgId,
       senderId: SARAH_ID,
+      senderType: 'USER',
       body: wsSecretMessage,
       createdAt: sendAck.data.createdAt,
     });
@@ -718,5 +719,44 @@ describe('Chat Module HTTP + WebSocket Integration (/api/v1/conversations* & /re
     expect(revokedEvt.reason).toBe('ACCOUNT_DELETED');
     await davidSocket.waitForDisconnect();
     expect(davidSocket.isDisconnected()).toBe(true);
+  });
+
+  it('supports AI companion endpoints (POST /ai-prompt and PATCH /ai-companion)', async () => {
+    seedActivePair();
+
+    // POST /ai-prompt generates an AI_COMPANION message using fallback without external key
+    const aiRes = await request(app.getHttpServer())
+      .post(`/api/v1/conversations/${CONV_ID}/ai-prompt`)
+      .set('Authorization', authHeader(SARAH_ID))
+      .send({ promptKind: 'FUN_QUESTION' })
+      .expect(201);
+
+    expect(aiRes.body.senderType).toBe('AI_COMPANION');
+    expect(aiRes.body.senderId).toBe('00000000-0000-0000-0000-000000000000');
+    expect(typeof aiRes.body.body).toBe('string');
+    expect(aiRes.body.body.length).toBeGreaterThan(5);
+
+    // PATCH /ai-companion pauses auto-interventions of Oanyeh
+    const pauseRes = await request(app.getHttpServer())
+      .patch(`/api/v1/conversations/${CONV_ID}/ai-companion`)
+      .set('Authorization', authHeader(DAVID_ID))
+      .send({ enabled: false })
+      .expect(200);
+    expect(pauseRes.body.aiCompanionEnabled).toBe(false);
+
+    // Explicit on-demand prompt still responds when invoked directly by participant
+    await request(app.getHttpServer())
+      .post(`/api/v1/conversations/${CONV_ID}/ai-prompt`)
+      .set('Authorization', authHeader(SARAH_ID))
+      .send({ promptKind: 'ICEBREAKER' })
+      .expect(201);
+
+    // Resume Oanyeh
+    const resumeRes = await request(app.getHttpServer())
+      .patch(`/api/v1/conversations/${CONV_ID}/ai-companion`)
+      .set('Authorization', authHeader(SARAH_ID))
+      .send({ enabled: true })
+      .expect(200);
+    expect(resumeRes.body.aiCompanionEnabled).toBe(true);
   });
 });

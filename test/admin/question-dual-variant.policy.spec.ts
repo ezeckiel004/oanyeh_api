@@ -28,11 +28,11 @@ describe('QuestionDualVariantPolicy (R3)', () => {
     );
   });
 
-  it('validates tierNumber between 1 and 5', () => {
-    for (const tier of [1, 2, 3, 4, 5]) {
+  it('validates tierNumber between 1 and 30', () => {
+    for (const tier of [1, 2, 5, 15, 30]) {
       expect(() => QuestionDualVariantPolicy.assertValidTierNumber(tier)).not.toThrow();
     }
-    for (const invalidTier of [0, 6, -1, 1.5]) {
+    for (const invalidTier of [0, 31, -1, 1.5]) {
       expect(() => QuestionDualVariantPolicy.assertValidTierNumber(invalidTier)).toThrow(
         InvalidQuestionVariantError,
       );

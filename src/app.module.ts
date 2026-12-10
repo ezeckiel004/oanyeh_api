@@ -3,6 +3,7 @@ import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
+import Redis from 'ioredis';
 import { AdminModule } from './modules/admin/infrastructure/admin.module';
 import { AnswersModule } from './modules/answers/infrastructure/answers.module';
 import { AuthModule } from './modules/auth/infrastructure/auth.module';
@@ -17,6 +18,7 @@ import { JwtAccessGuard } from './shared/infrastructure/auth/jwt-access.guard';
 import { RolesGuard } from './shared/infrastructure/auth/roles.guard';
 import { GlobalExceptionFilter } from './shared/infrastructure/filters/global-exception.filter';
 import { RequestIdMiddleware } from './shared/infrastructure/middleware/request-id.middleware';
+import { RedisService } from './shared/infrastructure/redis/redis.service';
 import { SharedModule } from './shared/infrastructure/shared.module';
 
 @Module({
@@ -24,18 +26,36 @@ import { SharedModule } from './shared/infrastructure/shared.module';
     SharedModule,
     EventEmitterModule.forRoot(),
     BullModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService<EnvConfig, true>) => {
+      inject: [ConfigService, RedisService],
+      useFactory: (
+        configService: ConfigService<EnvConfig, true>,
+        redisService?: RedisService,
+      ) => {
+        const existingClient =
+          redisService && typeof redisService.getClient === 'function'
+            ? redisService.getClient()
+            : null;
+        if (existingClient) {
+          return {
+            connection: existingClient,
+            skipWaitingForReady: true,
+            skipVersionCheck: true,
+          };
+        }
         const password = configService.get('REDIS_PASSWORD', { infer: true });
+        const lazyClient = new Redis({
+          host: configService.get('REDIS_HOST', { infer: true }),
+          port: configService.get('REDIS_PORT', { infer: true }),
+          password: password || undefined,
+          db: configService.get('REDIS_DB', { infer: true }),
+          maxRetriesPerRequest: null,
+          lazyConnect: true,
+        });
+        lazyClient.on('error', () => undefined);
         return {
-          connection: {
-            host: configService.get('REDIS_HOST', { infer: true }),
-            port: configService.get('REDIS_PORT', { infer: true }),
-            password: password || undefined,
-            db: configService.get('REDIS_DB', { infer: true }),
-            maxRetriesPerRequest: null,
-            lazyConnect: true,
-          },
+          connection: lazyClient,
+          skipWaitingForReady: true,
+          skipVersionCheck: true,
         };
       },
     }),

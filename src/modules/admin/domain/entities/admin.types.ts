@@ -10,7 +10,9 @@ export type QuestionCategory =
   | 'COMMUNICATION'
   | 'RELATIONSHIP_VISION'
   | 'FAITH_AND_MEANING'
-  | 'FUTURE_PLANS';
+  | 'FUTURE_PLANS'
+  | 'HUMOR_AND_FUN'
+  | 'SCENARIOS_AND_DILEMMAS';
 
 export type QuestionType = 'CHOICE_WITH_NOTE' | 'SINGLE_CHOICE' | 'OPEN_TEXT';
 

@@ -11,6 +11,19 @@ export type FaithPreferenceType = 'WITH_FAITH' | 'WITHOUT_FAITH';
 
 export type RelationshipModeType = 'DATING' | 'FRIENDSHIP' | 'BOTH';
 
+export type MessageSenderType = 'USER' | 'AI_COMPANION';
+
+export const AI_COMPANION_SENDER_ID = '00000000-0000-0000-0000-000000000000';
+
+export type AiChatPromptKind =
+  | 'ICEBREAKER'
+  | 'FUN_QUESTION'
+  | 'JOURNEY_REFLECT'
+  | 'CUSTOM'
+  | 'WELCOME'
+  | 'TIER_SUMMARY'
+  | 'GENTLE_NUDGE';
+
 export interface CoordinatesSnapshot {
   latitude: number | null;
   longitude: number | null;
@@ -39,6 +52,8 @@ export interface ConversationRecord {
   participantAId: string;
   participantBId: string;
   isReadOnly: boolean;
+  aiCompanionEnabled?: boolean;
+  lastAiMessageAt?: Date | null;
   lastMessageAt: Date | null;
   createdAt: Date;
 }
@@ -46,7 +61,8 @@ export interface ConversationRecord {
 export interface MessageRecord {
   id: string;
   conversationId: string;
-  senderId: string;
+  senderId: string | null;
+  senderType?: MessageSenderType;
   body: string;
   readAt: Date | null;
   createdAt: Date;

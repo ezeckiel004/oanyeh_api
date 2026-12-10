@@ -23,6 +23,8 @@ export const QUESTION_CATEGORIES = [
   'RELATIONSHIP_VISION',
   'FAITH_AND_MEANING',
   'FUTURE_PLANS',
+  'HUMOR_AND_FUN',
+  'SCENARIOS_AND_DILEMMAS',
 ] as const;
 export type QuestionCategory = (typeof QUESTION_CATEGORIES)[number];
 
@@ -102,8 +104,42 @@ export interface JourneyTierProgressRecord {
   tierNumber: number;
   status: TierStatus;
   questionsCount: number;
+  isAiGenerated?: boolean;
   unlockedAt: Date | null;
   completedAt: Date | null;
+}
+
+export interface AdaptiveQuestionHistoryPair {
+  category: QuestionCategory;
+  promptText: string;
+  participantAAnswer: string;
+  participantBAnswer: string;
+}
+
+export interface AdaptivePreviousTierSummary {
+  tierNumber: number;
+  summaryText: string | null;
+  pairs: AdaptiveQuestionHistoryPair[];
+}
+
+export interface GeneratedQuestionOptionSpec {
+  optionKey: string;
+  label: string;
+  orderIndex: number;
+}
+
+export interface GeneratedQuestionVariantSpec {
+  promptText: string;
+  helperText: string | null;
+  options: GeneratedQuestionOptionSpec[];
+}
+
+export interface GeneratedTierQuestionSpec {
+  code: string;
+  category: QuestionCategory;
+  questionType: QuestionType;
+  withFaith: GeneratedQuestionVariantSpec;
+  withoutFaith: GeneratedQuestionVariantSpec;
 }
 
 export interface JourneyQuestionRecord {

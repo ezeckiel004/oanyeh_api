@@ -1,4 +1,5 @@
 import {
+  AI_COMPANION_SENDER_ID,
   ChatPartnerProfileSnapshot,
   ConversationListRow,
   CoordinatesSnapshot,
@@ -13,10 +14,12 @@ import {
 
 export class ChatMapper {
   static toMessageView(message: MessageRecord): MessageViewOutput {
+    const senderType = message.senderType ?? (message.senderId ? 'USER' : 'AI_COMPANION');
     return {
       messageId: message.id,
       conversationId: message.conversationId,
-      senderId: message.senderId,
+      senderId: message.senderId ?? AI_COMPANION_SENDER_ID,
+      senderType,
       body: message.body,
       readAt: message.readAt ? message.readAt.toISOString() : null,
       createdAt: message.createdAt.toISOString(),
@@ -58,6 +61,7 @@ export class ChatMapper {
       conversationId: row.conversation.id,
       matchId: row.conversation.matchId,
       isReadOnly: row.conversation.isReadOnly,
+      aiCompanionEnabled: row.conversation.aiCompanionEnabled ?? true,
       unreadCount: row.unreadCount,
       lastMessage: row.lastMessage ? ChatMapper.toMessageView(row.lastMessage) : null,
       lastMessageAt: row.conversation.lastMessageAt

@@ -15,6 +15,9 @@ import { MessageBody } from '../../domain/value-objects/message-body.vo';
 import { isValidUuidV4, normalizeUuid } from '../../domain/value-objects/uuid.vo';
 import { SendMessageInput, SendMessageOutput } from '../dtos/chat.dtos';
 import { ChatMapper } from '../mappers/chat.mapper';
+import { PostAiCompanionMessageUseCase } from './post-ai-companion-message.use-case';
+
+const OANYEH_MENTION_REGEX = /(?:^|\s)@oanyeh\b/i;
 
 export class SendMessageUseCase {
   constructor(
@@ -25,6 +28,7 @@ export class SendMessageUseCase {
     private readonly realtimePublisher: IChatRealtimePublisher,
     private readonly clock: IClock,
     private readonly idGenerator: IIdGenerator,
+    private readonly postAiCompanionMessageUseCase?: PostAiCompanionMessageUseCase,
   ) {}
 
   async execute(input: SendMessageInput): Promise<SendMessageOutput> {
@@ -50,6 +54,7 @@ export class SendMessageUseCase {
         id: messageId,
         conversationId,
         senderId,
+        senderType: 'USER',
         body: validatedBody.value,
         createdAt: now,
       });
@@ -62,7 +67,7 @@ export class SendMessageUseCase {
         {
           messageId: created.id,
           conversationId: created.conversationId,
-          senderId: created.senderId,
+          senderId: created.senderId ?? senderId,
           recipientId,
           ...(clientMessageId ? { clientMessageId } : {}),
           createdAt: created.createdAt,
@@ -76,10 +81,30 @@ export class SendMessageUseCase {
       messageId: created.id,
       conversationId: created.conversationId,
       ...(clientMessageId ? { clientMessageId } : {}),
-      senderId: created.senderId,
+      senderId: created.senderId ?? senderId,
+      senderType: 'USER',
       body: created.body,
       createdAt: created.createdAt.toISOString(),
     });
+
+    if (this.postAiCompanionMessageUseCase && (authorized.conversation.aiCompanionEnabled ?? true)) {
+      const companionUseCase = this.postAiCompanionMessageUseCase;
+      const isDirectMention = OANYEH_MENTION_REGEX.test(validatedBody.value);
+      setImmediate(() => {
+        if (isDirectMention) {
+          void companionUseCase
+            .execute({
+              conversationId,
+              promptKind: 'CUSTOM',
+              userPrompt: validatedBody.value,
+              requireEnabled: true,
+            })
+            .catch(() => undefined);
+        } else {
+          void companionUseCase.tryGentleNudge(conversationId, now).catch(() => undefined);
+        }
+      });
+    }
 
     const view = ChatMapper.toMessageView(created);
     return {

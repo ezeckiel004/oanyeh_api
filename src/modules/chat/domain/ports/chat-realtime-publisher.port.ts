@@ -1,4 +1,4 @@
-import { JourneyStatusType, MatchModeType } from '../entities/chat-types';
+import { JourneyStatusType, MatchModeType, MessageSenderType } from '../entities/chat-types';
 
 export interface MatchCreatedWsPayload {
   matchId: string;
@@ -58,6 +58,7 @@ export interface MessageCreatedWsPayload {
   conversationId: string;
   clientMessageId?: string;
   senderId: string;
+  senderType?: MessageSenderType;
   body: string;
   createdAt: string;
 }
@@ -82,6 +83,12 @@ export interface SessionRevokedWsPayload {
 
 export interface IChatRealtimePublisher {
   emitMessageCreated(recipientId: string, payload: MessageCreatedWsPayload): void;
+
+  emitAiMessageCreated?(
+    participantAId: string,
+    participantBId: string,
+    payload: MessageCreatedWsPayload,
+  ): void;
 
   emitMessagesRead(payload: MessagesReadWsPayload): void;
 

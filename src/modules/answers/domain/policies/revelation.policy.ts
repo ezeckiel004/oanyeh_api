@@ -14,6 +14,7 @@ import {
   AnswerJourneyNotActiveError,
   AnswerJourneyParticipantForbiddenError,
   AnswerValidationError,
+  DailyTierLimitReachedError,
   QuestionAlreadyAnsweredError,
   TierAlreadyCompletedError,
   TierLockedForAnswerError,
@@ -57,6 +58,7 @@ export interface ProjectedTierRevelation {
   revealedAt: Date;
   nextTierUnlocked: boolean;
   nextTierNumber: number | null;
+  nextTierAvailableAt: Date | null;
   items: ProjectedRevealedQuestionPair[];
 }
 
@@ -139,10 +141,11 @@ export class RevelationPolicy {
 
   static canSubmitAnswer(
     journey: Pick<AnswerJourneyRecord, 'participantAId' | 'participantBId' | 'status'>,
-    tier: Pick<AnswerTierProgressRecord, 'tierNumber' | 'status'>,
+    tier: Pick<AnswerTierProgressRecord, 'tierNumber' | 'status' | 'unlockedAt'>,
     authorId: string,
     journeyQuestionId: string,
     existingAnswers: readonly Pick<JourneyAnswerRecord, 'journeyQuestionId' | 'authorUserId'>[],
+    nowUtc: Date = new Date(),
   ): void {
     RevelationPolicy.assertParticipant(journey, authorId);
 
@@ -152,6 +155,14 @@ export class RevelationPolicy {
 
     if (tier.status === 'LOCKED') {
       throw new TierLockedForAnswerError(tier.tierNumber);
+    }
+
+    if (
+      tier.status === 'IN_PROGRESS' &&
+      tier.unlockedAt &&
+      tier.unlockedAt.getTime() > nowUtc.getTime()
+    ) {
+      throw new DailyTierLimitReachedError(tier.tierNumber, tier.unlockedAt);
     }
 
     if (tier.status === 'COMPLETED') {
@@ -302,11 +313,13 @@ export class RevelationPolicy {
   static projectTierRevelation(
     bundle: TierRevelationBundle,
     viewerId: string,
+    nowUtc: Date = new Date(),
   ): ProjectedTierRevelation {
     const {
       journey,
       tier,
       nextTierStatus,
+      nextTierUnlockedAt,
       questions,
       answers,
       participantAState,
@@ -364,7 +377,15 @@ export class RevelationPolicy {
     });
 
     const hasNextTier = tier.tierNumber < journey.totalTiers;
-    const nextTierUnlocked = hasNextTier && nextTierStatus !== null && nextTierStatus !== 'LOCKED';
+    const isDelayedForDailyLimit =
+      hasNextTier &&
+      nextTierStatus === 'IN_PROGRESS' &&
+      Boolean(nextTierUnlockedAt && nextTierUnlockedAt.getTime() > nowUtc.getTime());
+    const nextTierUnlocked =
+      hasNextTier &&
+      nextTierStatus !== null &&
+      nextTierStatus !== 'LOCKED' &&
+      !isDelayedForDailyLimit;
 
     return {
       journeyId: journey.id,
@@ -373,6 +394,7 @@ export class RevelationPolicy {
       revealedAt: tier.completedAt ?? new Date(0),
       nextTierUnlocked,
       nextTierNumber: nextTierUnlocked ? tier.tierNumber + 1 : null,
+      nextTierAvailableAt: isDelayedForDailyLimit ? (nextTierUnlockedAt ?? null) : null,
       items,
     };
   }

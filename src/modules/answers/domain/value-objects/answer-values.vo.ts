@@ -1,8 +1,9 @@
 import { AnswerValidationError, InvalidAnswerTierNumberError } from '../errors/answers.errors';
 
 export const MIN_TIER_NUMBER = 1;
-export const MAX_TIER_NUMBER = 5;
+export const MAX_TIER_NUMBER = 30;
 export const MIN_QUESTIONS_PER_TIER = 5;
+export const DAILY_TIER_LIMIT = 2;
 export const MAX_ANSWER_OPTION_KEY_LENGTH = 64;
 export const MAX_ANSWER_TEXT_LENGTH = 600;
 

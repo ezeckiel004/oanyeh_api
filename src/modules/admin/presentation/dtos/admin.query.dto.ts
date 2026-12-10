@@ -22,12 +22,12 @@ export class AdminQuestionsQueryDto {
   @Max(50, { message: 'La limite par page ne peut pas dépasser 50.' })
   limit?: number;
 
-  @ApiPropertyOptional({ minimum: 1, maximum: 5 })
+  @ApiPropertyOptional({ minimum: 1, maximum: 30 })
   @IsOptional()
   @Type(() => Number)
   @IsInt({ message: 'Le numéro de palier doit être un entier.' })
-  @Min(1, { message: 'Le numéro de palier doit être compris entre 1 et 5.' })
-  @Max(5, { message: 'Le numéro de palier doit être compris entre 1 et 5.' })
+  @Min(1, { message: 'Le numéro de palier doit être compris entre 1 et 30.' })
+  @Max(30, { message: 'Le numéro de palier doit être compris entre 1 et 30.' })
   tierNumber?: number;
 
   @ApiPropertyOptional({ enum: QUESTION_STATUSES })

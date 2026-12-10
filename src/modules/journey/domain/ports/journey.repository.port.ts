@@ -1,9 +1,22 @@
 import {
+  AdaptivePreviousTierSummary,
   DuoJourneyRecord,
   JourneyWithTiersRecord,
   TierDetailPersistenceData,
   TierProgressCountsRecord,
 } from '../entities/journey-types';
+
+export interface AdaptiveGenerationContextLookup {
+  journey: DuoJourneyRecord;
+  targetTier: {
+    id: string;
+    tierNumber: number;
+    existingQuestionsCount: number;
+  } | null;
+  bothConsentedToAi: boolean;
+  previousTiers: AdaptivePreviousTierSummary[];
+  existingPromptTexts: string[];
+}
 
 export interface IJourneyRepository {
   findById(journeyId: string): Promise<DuoJourneyRecord | null>;
@@ -21,4 +34,8 @@ export interface IJourneyRepository {
     tierNumber: number,
     viewerId: string,
   ): Promise<TierDetailPersistenceData | null>;
+  findAdaptiveGenerationContext(
+    journeyId: string,
+    targetTierNumber: number,
+  ): Promise<AdaptiveGenerationContextLookup | null>;
 }

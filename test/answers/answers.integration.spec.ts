@@ -155,6 +155,27 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
     );
 
     const journey = Array.from(prismaMock.duoJourneys.values())[0];
+    // Ensure tiers 2, 3, and 30 have 10 JourneyQuestions in-memory so locked-tier, daily-limit & final-tier tests have questions ready
+    for (const extraTierNum of [2, 3, 30]) {
+      const tierRow = Array.from(prismaMock.tierProgresses.values()).find(
+        (t) => t.journeyId === journey.id && t.tierNumber === extraTierNum,
+      );
+      if (tierRow) {
+        prismaMock.seedPublishedQuestions([extraTierNum], 10);
+        const tierQs = Array.from(prismaMock.questions.values())
+          .filter((q) => q.tierNumber === extraTierNum)
+          .sort((a, b) => a.code.localeCompare(b.code));
+        tierQs.forEach((q, idx) => {
+          const jqId = `111100${String(extraTierNum).padStart(2, '0')}-0000-4000-8000-${String(idx + 1).padStart(12, '0')}`;
+          prismaMock.journeyQuestions.set(jqId, {
+            id: jqId,
+            tierProgressId: tierRow.id,
+            questionId: q.id,
+            orderIndex: idx + 1,
+          });
+        });
+      }
+    }
     return journey.id;
   }
 
@@ -231,7 +252,7 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
 
   beforeEach(() => {
     prismaMock.reset();
-    prismaMock.seedPublishedQuestions([1, 2, 3, 4, 5], 5);
+    prismaMock.seedPublishedQuestions([1, 2, 3, 4, 5], 10);
     summaryQueueMock.add.mockClear();
     partnerAnsweredEvents.length = 0;
     tierRevealedEvents.length = 0;
@@ -264,12 +285,12 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
       .expect(400);
 
     await request(app.getHttpServer())
-      .get(`/api/v1/journeys/${journeyId}/tiers/6/revelation`)
+      .get(`/api/v1/journeys/${journeyId}/tiers/31/revelation`)
       .set('Authorization', authHeader(SARAH_ID))
       .expect(400);
   });
 
-  it('enforces R1 & R2 across full progression: 5/5 + 0/5 -> 403, 5/5 + 4/5 -> 403, 5/5 + 5/5 -> 200 & tier 2 unlocked', async () => {
+  it('enforces R1 & R2 across full progression: 10/10 + 0/10 -> 403, 10/10 + 9/10 -> 403, 10/10 + 10/10 -> 200 & tier 2 unlocked', async () => {
     const journeyId = await seedActiveJourney();
     const t1Questions = getTierQuestionsSorted(journeyId, 1);
     const t2Questions = getTierQuestionsSorted(journeyId, 2);
@@ -300,9 +321,9 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
       .expect(403);
     expect(lockedRes.body.errorCode).toBe('TIER_LOCKED');
 
-    // Sarah answers 5/5 on tier 1
+    // Sarah answers 10/10 on tier 1
     const SARAH_SECRET = 'REPONSE_CONFIDENTIELLE_SARAH_R1';
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 10; i += 1) {
       const q = t1Questions[i];
       const payload = getTierQuestionPayload(q.questionType, `${SARAH_SECRET}_${i + 1}`);
       const res = await request(app.getHttpServer())
@@ -317,7 +338,7 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
       expect(res.body.tierNumber).toBe(1);
       expect(res.body.tierStatus).toBe('IN_PROGRESS');
       expect(res.body.myAnsweredCount).toBe(i + 1);
-      expect(res.body.totalQuestions).toBe(5);
+      expect(res.body.totalQuestions).toBe(10);
       expect(res.body.justRevealed).toBe(false);
       expect(res.body.nextTierUnlocked).toBe(false);
       expect(res.body.unlockedTierNumber).toBeNull();
@@ -334,7 +355,7 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
       .expect(409);
     expect(dupRes.body.errorCode).toBe('ALREADY_ANSWERED');
 
-    // 5/5 + 0/5 -> GET /revelation returns 403 TIER_NOT_REVEALED for both A and B
+    // 10/10 + 0/10 -> GET /revelation returns 403 TIER_NOT_REVEALED for both A and B
     for (const userId of [SARAH_ID, DAVID_ID]) {
       const rev0 = await request(app.getHttpServer())
         .get(`/api/v1/journeys/${journeyId}/tiers/1/revelation`)
@@ -349,19 +370,19 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
       .set('Authorization', authHeader(DAVID_ID))
       .expect(200);
     expect(davidTier1View.body.isRevealed).toBe(false);
-    expect(davidTier1View.body.partnerAnsweredCount).toBe(5);
+    expect(davidTier1View.body.partnerAnsweredCount).toBe(10);
     expect(collectObjectKeys(davidTier1View.body).has('partnerAnswer')).toBe(false);
     expect(JSON.stringify(davidTier1View.body)).not.toContain(SARAH_SECRET);
 
-    // Events emitted so far: 5 JourneyPartnerAnsweredEvent with zero answer text, 0 TierRevealed
-    expect(partnerAnsweredEvents).toHaveLength(5);
+    // Events emitted so far: 10 JourneyPartnerAnsweredEvent with zero answer text, 0 TierRevealed
+    expect(partnerAnsweredEvents).toHaveLength(10);
     expect(tierRevealedEvents).toHaveLength(0);
     expect(JSON.stringify(partnerAnsweredEvents)).not.toContain(SARAH_SECRET);
-    expect(partnerAnsweredEvents[4].payload.actorCompletedTier).toBe(true);
+    expect(partnerAnsweredEvents[9].payload.actorCompletedTier).toBe(true);
 
-    // David answers 4/5 on tier 1
+    // David answers 9/10 on tier 1
     const DAVID_SECRET = 'REPONSE_CONFIDENTIELLE_DAVID_R1';
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 9; i += 1) {
       const q = t1Questions[i];
       const payload = getTierQuestionPayload(q.questionType, `${DAVID_SECRET}_${i + 1}`);
       const res = await request(app.getHttpServer())
@@ -372,7 +393,7 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
       expect(res.body.justRevealed).toBe(false);
     }
 
-    // 5/5 + 4/5 -> GET /revelation STILL returns 403 TIER_NOT_REVEALED for both A and B
+    // 10/10 + 9/10 -> GET /revelation STILL returns 403 TIER_NOT_REVEALED for both A and B
     for (const userId of [SARAH_ID, DAVID_ID]) {
       const rev4 = await request(app.getHttpServer())
         .get(`/api/v1/journeys/${journeyId}/tiers/1/revelation`)
@@ -382,17 +403,17 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
     }
     expect(summaryQueueMock.add).not.toHaveBeenCalled();
 
-    // David submits 5/5 -> triggers atomic revelation + unlocks tier 2 + creates TierSummary PENDING + enqueues summary.generate
-    const lastQ = t1Questions[4];
+    // David submits 10/10 -> triggers atomic revelation + unlocks tier 2 + creates TierSummary PENDING + enqueues summary.generate
+    const lastQ = t1Questions[9];
     const finalSubmitRes = await request(app.getHttpServer())
       .post(`/api/v1/journeys/${journeyId}/tiers/1/questions/${lastQ.journeyQuestionId}/answer`)
       .set('Authorization', authHeader(DAVID_ID))
       .set('X-Request-Id', 'req-reveal-1')
-      .send(getTierQuestionPayload(lastQ.questionType, `${DAVID_SECRET}_5`))
+      .send(getTierQuestionPayload(lastQ.questionType, `${DAVID_SECRET}_10`))
       .expect(201);
 
     expect(finalSubmitRes.body.tierStatus).toBe('COMPLETED');
-    expect(finalSubmitRes.body.myAnsweredCount).toBe(5);
+    expect(finalSubmitRes.body.myAnsweredCount).toBe(10);
     expect(finalSubmitRes.body.justRevealed).toBe(true);
     expect(finalSubmitRes.body.nextTierUnlocked).toBe(true);
     expect(finalSubmitRes.body.unlockedTierNumber).toBe(2);
@@ -431,16 +452,16 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
     expect(revSarah.body.tierNumber).toBe(1);
     expect(revSarah.body.nextTierUnlocked).toBe(true);
     expect(revSarah.body.nextTierNumber).toBe(2);
-    expect(revSarah.body.items).toHaveLength(5);
-    expect(revSarah.body.items[4].myAnswer.textResponse).toBe(`${SARAH_SECRET}_5`);
-    expect(revSarah.body.items[4].partnerAnswer.textResponse).toBe(`${DAVID_SECRET}_5`);
+    expect(revSarah.body.items).toHaveLength(10);
+    expect(revSarah.body.items[9].myAnswer.textResponse).toBe(`${SARAH_SECRET}_10`);
+    expect(revSarah.body.items[9].partnerAnswer.textResponse).toBe(`${DAVID_SECRET}_10`);
 
     const revDavid = await request(app.getHttpServer())
       .get(`/api/v1/journeys/${journeyId}/tiers/1/revelation`)
       .set('Authorization', authHeader(DAVID_ID))
       .expect(200);
-    expect(revDavid.body.items[4].myAnswer.textResponse).toBe(`${DAVID_SECRET}_5`);
-    expect(revDavid.body.items[4].partnerAnswer.textResponse).toBe(`${SARAH_SECRET}_5`);
+    expect(revDavid.body.items[9].myAnswer.textResponse).toBe(`${DAVID_SECRET}_10`);
+    expect(revDavid.body.items[9].partnerAnswer.textResponse).toBe(`${SARAH_SECRET}_10`);
 
     // R2: Submitting on COMPLETED tier 1 -> 409 TIER_ALREADY_COMPLETED
     const completedRes = await request(app.getHttpServer())
@@ -460,12 +481,12 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
     expect(tier2View.body.status).toBe('IN_PROGRESS');
   });
 
-  it('handles concurrent Promise.all submission of 5th answer from A and B with exactly ONE revelation and ONE summary job', async () => {
+  it('handles concurrent Promise.all submission of 10th answer from A and B with exactly ONE revelation and ONE summary job', async () => {
     const journeyId = await seedActiveJourney();
     const t1Questions = getTierQuestionsSorted(journeyId, 1);
 
-    // Put both Sarah and David at 4/5 on tier 1
-    for (let i = 0; i < 4; i += 1) {
+    // Put both Sarah and David at 9/10 on tier 1
+    for (let i = 0; i < 9; i += 1) {
       const q = t1Questions[i];
       await request(app.getHttpServer())
         .post(`/api/v1/journeys/${journeyId}/tiers/1/questions/${q.journeyQuestionId}/answer`)
@@ -483,17 +504,17 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
     summaryQueueMock.add.mockClear();
     tierRevealedEvents.length = 0;
 
-    // Concurrent 5th answer from BOTH A and B via Promise.all
-    const q5 = t1Questions[4];
+    // Concurrent 10th answer from BOTH A and B via Promise.all
+    const q10 = t1Questions[9];
     const [resA, resB] = await Promise.all([
       request(app.getHttpServer())
-        .post(`/api/v1/journeys/${journeyId}/tiers/1/questions/${q5.journeyQuestionId}/answer`)
+        .post(`/api/v1/journeys/${journeyId}/tiers/1/questions/${q10.journeyQuestionId}/answer`)
         .set('Authorization', authHeader(SARAH_ID))
-        .send(getTierQuestionPayload(q5.questionType, 'Sarah-5-concurrent')),
+        .send(getTierQuestionPayload(q10.questionType, 'Sarah-10-concurrent')),
       request(app.getHttpServer())
-        .post(`/api/v1/journeys/${journeyId}/tiers/1/questions/${q5.journeyQuestionId}/answer`)
+        .post(`/api/v1/journeys/${journeyId}/tiers/1/questions/${q10.journeyQuestionId}/answer`)
         .set('Authorization', authHeader(DAVID_ID))
-        .send(getTierQuestionPayload(q5.questionType, 'David-5-concurrent')),
+        .send(getTierQuestionPayload(q10.questionType, 'David-10-concurrent')),
     ]);
 
     expect(resA.status).toBe(201);
@@ -520,46 +541,47 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
     expect(tier2.status).toBe('IN_PROGRESS');
   });
 
-  it('completes DuoJourney when tier 5 (final tier) is completed by both participants', async () => {
+  it('completes DuoJourney when tier 30 (final tier) is completed by both participants', async () => {
     const journeyId = await seedActiveJourney();
 
-    // Fast-forward tiers 1..4 to COMPLETED and tier 5 to IN_PROGRESS
+    // Fast-forward tiers 1..29 to COMPLETED (old date so daily limit not hit) and tier 30 to IN_PROGRESS
+    const pastDate = new Date('2026-11-20T12:00:00.000Z');
     for (const tier of prismaMock.tierProgresses.values()) {
-      if (tier.journeyId === journeyId && tier.tierNumber < 5) {
+      if (tier.journeyId === journeyId && tier.tierNumber < 30) {
         tier.status = 'COMPLETED';
-        tier.completedAt = fixedNow;
-      } else if (tier.journeyId === journeyId && tier.tierNumber === 5) {
+        tier.completedAt = pastDate;
+      } else if (tier.journeyId === journeyId && tier.tierNumber === 30) {
         tier.status = 'IN_PROGRESS';
         tier.unlockedAt = fixedNow;
       }
     }
     const journey = prismaMock.duoJourneys.get(journeyId)!;
-    journey.currentTierNumber = 5;
+    journey.currentTierNumber = 30;
 
-    const t5Questions = getTierQuestionsSorted(journeyId, 5);
-    for (let i = 0; i < 5; i += 1) {
-      const q = t5Questions[i];
+    const t30Questions = getTierQuestionsSorted(journeyId, 30);
+    for (let i = 0; i < 10; i += 1) {
+      const q = t30Questions[i];
       await request(app.getHttpServer())
-        .post(`/api/v1/journeys/${journeyId}/tiers/5/questions/${q.journeyQuestionId}/answer`)
+        .post(`/api/v1/journeys/${journeyId}/tiers/30/questions/${q.journeyQuestionId}/answer`)
         .set('Authorization', authHeader(SARAH_ID))
-        .send(getTierQuestionPayload(q.questionType, `Sarah-T5-${i + 1}`))
+        .send(getTierQuestionPayload(q.questionType, `Sarah-T30-${i + 1}`))
         .expect(201);
     }
 
-    for (let i = 0; i < 4; i += 1) {
-      const q = t5Questions[i];
+    for (let i = 0; i < 9; i += 1) {
+      const q = t30Questions[i];
       await request(app.getHttpServer())
-        .post(`/api/v1/journeys/${journeyId}/tiers/5/questions/${q.journeyQuestionId}/answer`)
+        .post(`/api/v1/journeys/${journeyId}/tiers/30/questions/${q.journeyQuestionId}/answer`)
         .set('Authorization', authHeader(DAVID_ID))
-        .send(getTierQuestionPayload(q.questionType, `David-T5-${i + 1}`))
+        .send(getTierQuestionPayload(q.questionType, `David-T30-${i + 1}`))
         .expect(201);
     }
 
-    const lastQ5 = t5Questions[4];
+    const lastQ30 = t30Questions[9];
     const finalRes = await request(app.getHttpServer())
-      .post(`/api/v1/journeys/${journeyId}/tiers/5/questions/${lastQ5.journeyQuestionId}/answer`)
+      .post(`/api/v1/journeys/${journeyId}/tiers/30/questions/${lastQ30.journeyQuestionId}/answer`)
       .set('Authorization', authHeader(DAVID_ID))
-      .send(getTierQuestionPayload(lastQ5.questionType, 'David-T5-5'))
+      .send(getTierQuestionPayload(lastQ30.questionType, 'David-T30-10'))
       .expect(201);
 
     expect(finalRes.body.justRevealed).toBe(true);
@@ -572,12 +594,64 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
     expect(tierRevealedEvents[0].payload.journeyCompleted).toBe(true);
     expect(tierRevealedEvents[0].payload.unlockedTierNumber).toBeNull();
 
-    const rev5 = await request(app.getHttpServer())
-      .get(`/api/v1/journeys/${journeyId}/tiers/5/revelation`)
+    const rev30 = await request(app.getHttpServer())
+      .get(`/api/v1/journeys/${journeyId}/tiers/30/revelation`)
       .set('Authorization', authHeader(SARAH_ID))
       .expect(200);
-    expect(rev5.body.nextTierUnlocked).toBe(false);
-    expect(rev5.body.nextTierNumber).toBeNull();
-    expect(rev5.body.items).toHaveLength(5);
+    expect(rev30.body.nextTierUnlocked).toBe(false);
+    expect(rev30.body.nextTierNumber).toBeNull();
+    expect(rev30.body.items).toHaveLength(10);
+  });
+
+  it('enforces the 2-tiers-per-day UTC midnight limit: completing 2nd tier today defers tier 3 unlock until midnight UTC', async () => {
+    const journeyId = await seedActiveJourney();
+    // Simulate tier 1 already completed earlier today (UTC)
+    for (const tier of prismaMock.tierProgresses.values()) {
+      if (tier.journeyId === journeyId && tier.tierNumber === 1) {
+        tier.status = 'COMPLETED';
+        tier.completedAt = new Date('2026-11-28T08:00:00.000Z');
+      } else if (tier.journeyId === journeyId && tier.tierNumber === 2) {
+        tier.status = 'IN_PROGRESS';
+        tier.unlockedAt = fixedNow;
+      }
+    }
+    const journey = prismaMock.duoJourneys.get(journeyId)!;
+    journey.currentTierNumber = 2;
+
+    const t2Questions = getTierQuestionsSorted(journeyId, 2);
+    for (let i = 0; i < 10; i += 1) {
+      const q = t2Questions[i];
+      await request(app.getHttpServer())
+        .post(`/api/v1/journeys/${journeyId}/tiers/2/questions/${q.journeyQuestionId}/answer`)
+        .set('Authorization', authHeader(SARAH_ID))
+        .send(getTierQuestionPayload(q.questionType, `Sarah-T2-${i + 1}`))
+        .expect(201);
+    }
+    for (let i = 0; i < 9; i += 1) {
+      const q = t2Questions[i];
+      await request(app.getHttpServer())
+        .post(`/api/v1/journeys/${journeyId}/tiers/2/questions/${q.journeyQuestionId}/answer`)
+        .set('Authorization', authHeader(DAVID_ID))
+        .send(getTierQuestionPayload(q.questionType, `David-T2-${i + 1}`))
+        .expect(201);
+    }
+
+    const lastQ2 = t2Questions[9];
+    const limitRes = await request(app.getHttpServer())
+      .post(`/api/v1/journeys/${journeyId}/tiers/2/questions/${lastQ2.journeyQuestionId}/answer`)
+      .set('Authorization', authHeader(DAVID_ID))
+      .send(getTierQuestionPayload(lastQ2.questionType, 'David-T2-10'))
+      .expect(201);
+
+    expect(limitRes.body.justRevealed).toBe(true);
+    expect(limitRes.body.nextTierUnlocked).toBe(false);
+    expect(limitRes.body.unlockedTierNumber).toBeNull();
+    expect(limitRes.body.nextTierAvailableAt).toBe('2026-11-29T00:00:00.000Z');
+
+    const tier3DetailRes = await request(app.getHttpServer())
+      .get(`/api/v1/journeys/${journeyId}/tiers/3`)
+      .set('Authorization', authHeader(SARAH_ID))
+      .expect(403);
+    expect(tier3DetailRes.body.errorCode).toBe('DAILY_TIER_LIMIT_REACHED');
   });
 });

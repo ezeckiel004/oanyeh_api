@@ -100,7 +100,7 @@ describe('Admin Application Use Cases & Mapper', () => {
     expect(res.items).toHaveLength(1);
     expect(res.pagination).toEqual({ page: 1, limit: 10, total: 1, totalPages: 1 });
 
-    await expect(useCase.execute({ tierNumber: 9 })).rejects.toThrow(InvalidQuestionVariantError);
+    await expect(useCase.execute({ tierNumber: 31 })).rejects.toThrow(InvalidQuestionVariantError);
   });
 
   it('CreateQuestionUseCase creates question and rejects duplicate codes', async () => {
