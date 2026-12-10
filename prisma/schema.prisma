@@ -173,6 +173,12 @@ enum ModerationAction {
   BAN_USER
 }
 
+enum DevicePushPlatform {
+  ANDROID
+  IOS
+  WEB
+}
+
 // ----------------------------------------------------------------------------
 // B1 — AUTH
 // ----------------------------------------------------------------------------
@@ -213,8 +219,9 @@ model User {
   reportsFiled        Report[]           @relation("ReportReporter")
   reportsReceived     Report[]           @relation("ReportReported")
   reportsReviewed     Report[]           @relation("ReportReviewer")
-  moderationLogsActor ModerationLog[]    @relation("ModerationActor")
-  moderationLogsSubj  ModerationLog[]    @relation("ModerationSubject")
+  moderationLogsActor ModerationLog[]     @relation("ModerationActor")
+  moderationLogsSubj  ModerationLog[]     @relation("ModerationSubject")
+  devicePushTokens    DevicePushToken[]
 
   @@index([status])
   @@map("users")
@@ -613,6 +620,25 @@ model Report {
   @@index([reportedUserId])
   @@index([reporterId])
   @@map("reports")
+}
+
+// ----------------------------------------------------------------------------
+// B10 — PUSH NOTIFICATIONS (FCM TOKENS)
+// ----------------------------------------------------------------------------
+
+model DevicePushToken {
+  id         String             @id @default(uuid()) @db.Uuid
+  userId     String             @map("user_id") @db.Uuid
+  token      String             @unique @db.VarChar(4096)
+  platform   DevicePushPlatform @default(ANDROID)
+  lastSeenAt DateTime           @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("device_push_tokens")
 }
 
 model ModerationLog {

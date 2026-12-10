@@ -42,6 +42,11 @@ export const envSchema = z.object({
   AI_PROVIDER: z.enum(['heuristic', 'openai', 'gemini', 'anthropic']).default('heuristic'),
   AI_API_KEY: z.string().optional().default(''),
   AI_MODEL: z.string().optional().default(''),
+
+  FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional().default(''),
+  FIREBASE_PROJECT_ID: z.string().optional().default(''),
+  FIREBASE_CLIENT_EMAIL: z.string().optional().default(''),
+  FIREBASE_PRIVATE_KEY: z.string().optional().default(''),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

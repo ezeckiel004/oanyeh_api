@@ -1,0 +1,232 @@
+import { AccountDeletedPayload, AccountStatusChangedPayload } from '../../../../shared/events/account.events';
+import { ChatMessageCreatedPayload } from '../../../../shared/events/chat.events';
+import {
+  JourneyPartnerAnsweredPayload,
+  JourneyTierRevealedPayload,
+} from '../../../../shared/events/journey.events';
+import { MatchCreatedPayload } from '../../../../shared/events/matching.events';
+import { SummaryReadyPayload } from '../../../../shared/events/summary.events';
+import {
+  normalizeNotificationUuid,
+  PushNotificationPayload,
+} from '../../domain/entities/notification-types';
+import { IDevicePushTokenRepository } from '../../domain/ports/device-push-token.repository.port';
+import { INotificationContextReader } from '../../domain/ports/notification-context-reader.port';
+import { IPushSenderPort } from '../../domain/ports/push-sender.port';
+
+export class HandlePushDomainEventsUseCase {
+  constructor(
+    private readonly tokenRepo: IDevicePushTokenRepository,
+    private readonly contextReader: INotificationContextReader,
+    private readonly pushSender: IPushSenderPort,
+  ) {}
+
+  async onMatchCreated(payload: MatchCreatedPayload): Promise<void> {
+    if (!this.pushSender.isConfigured()) {
+      return;
+    }
+
+    const lowId = normalizeNotificationUuid(payload.userLowId);
+    const highId = normalizeNotificationUuid(payload.userHighId);
+    if (await this.contextReader.areUsersBlocked(lowId, highId)) {
+      return;
+    }
+
+    const names = await this.contextReader.findDisplayNamesByUserIds([lowId, highId]);
+    const lowName = names.get(lowId);
+    const highName = names.get(highId);
+
+    await Promise.all([
+      this.dispatchToUser(lowId, {
+        title: 'Nouveau match mutuel !',
+        body: highName
+          ? `Vous et ${highName} avez matché. Votre discussion et votre parcours sont ouverts.`
+          : 'Vous avez un nouveau match mutuel. Votre discussion et votre parcours sont ouverts.',
+        data: {
+          type: 'MATCH_CREATED',
+          route: '/matches',
+          matchId: normalizeNotificationUuid(payload.matchId),
+        },
+      }),
+      this.dispatchToUser(highId, {
+        title: 'Nouveau match mutuel !',
+        body: lowName
+          ? `Vous et ${lowName} avez matché. Votre discussion et votre parcours sont ouverts.`
+          : 'Vous avez un nouveau match mutuel. Votre discussion et votre parcours sont ouverts.',
+        data: {
+          type: 'MATCH_CREATED',
+          route: '/matches',
+          matchId: normalizeNotificationUuid(payload.matchId),
+        },
+      }),
+    ]);
+  }
+
+  /**
+   * R7 privacy: pushes a discreet notification without leaking message content on lockscreen.
+   */
+  async onChatMessageCreated(payload: ChatMessageCreatedPayload): Promise<void> {
+    if (!this.pushSender.isConfigured()) {
+      return;
+    }
+
+    const senderId = normalizeNotificationUuid(payload.senderId);
+    const recipientId = normalizeNotificationUuid(payload.recipientId);
+    if (senderId === recipientId) {
+      return;
+    }
+    if (await this.contextReader.areUsersBlocked(senderId, recipientId)) {
+      return;
+    }
+
+    const names = await this.contextReader.findDisplayNamesByUserIds([senderId]);
+    const senderName = names.get(senderId);
+    const conversationId = normalizeNotificationUuid(payload.conversationId);
+
+    await this.dispatchToUser(recipientId, {
+      title: senderName ? `Message de ${senderName}` : 'Nouveau message',
+      body: 'Vous avez reçu un nouveau message sur OANYEH.',
+      data: {
+        type: 'CHAT_MESSAGE',
+        route: `/conversations/${conversationId}`,
+        conversationId,
+      },
+    });
+  }
+
+  /**
+   * R1 invariant: triggers only when partner completes the full tier, never leaking answers.
+   */
+  async onJourneyPartnerAnswered(payload: JourneyPartnerAnsweredPayload): Promise<void> {
+    if (!this.pushSender.isConfigured() || !payload.actorCompletedTier) {
+      return;
+    }
+
+    const actorId = normalizeNotificationUuid(payload.actorUserId);
+    const partnerId = normalizeNotificationUuid(payload.partnerUserId);
+    if (await this.contextReader.areUsersBlocked(actorId, partnerId)) {
+      return;
+    }
+
+    const names = await this.contextReader.findDisplayNamesByUserIds([actorId]);
+    const actorName = names.get(actorId) ?? 'Votre partenaire';
+    const journeyId = normalizeNotificationUuid(payload.journeyId);
+    const tierNumber = payload.tierNumber;
+
+    await this.dispatchToUser(partnerId, {
+      title: `Palier ${tierNumber} · À votre tour`,
+      body: `${actorName} a terminé le palier ${tierNumber}. Complétez le vôtre pour révéler vos réponses.`,
+      data: {
+        type: 'JOURNEY_PARTNER_COMPLETED_TIER',
+        route: `/journeys/${journeyId}/tiers/${tierNumber}`,
+        journeyId,
+        tierNumber: String(tierNumber),
+      },
+    });
+  }
+
+  /**
+   * R1 invariant: announces tier reveal without sending any answer text in notification payload.
+   */
+  async onJourneyTierRevealed(payload: JourneyTierRevealedPayload): Promise<void> {
+    if (!this.pushSender.isConfigured()) {
+      return;
+    }
+
+    const userAId = normalizeNotificationUuid(payload.participantAId);
+    const userBId = normalizeNotificationUuid(payload.participantBId);
+    if (await this.contextReader.areUsersBlocked(userAId, userBId)) {
+      return;
+    }
+
+    const journeyId = normalizeNotificationUuid(payload.journeyId);
+    const tierNumber = payload.tierNumber;
+    const notif: PushNotificationPayload = {
+      title: `Palier ${tierNumber} révélé !`,
+      body: `Vos réponses du palier ${tierNumber} sont prêtes à être découvertes ensemble.`,
+      data: {
+        type: 'JOURNEY_TIER_REVEALED',
+        route: `/journeys/${journeyId}/tiers/${tierNumber}/revelation`,
+        journeyId,
+        tierNumber: String(tierNumber),
+      },
+    };
+
+    await this.dispatchToUsers([userAId, userBId], notif);
+  }
+
+  async onSummaryReady(payload: SummaryReadyPayload): Promise<void> {
+    if (!this.pushSender.isConfigured() || payload.summaryStatus !== 'READY') {
+      return;
+    }
+
+    const userAId = normalizeNotificationUuid(payload.participantAId);
+    const userBId = normalizeNotificationUuid(payload.participantBId);
+    if (await this.contextReader.areUsersBlocked(userAId, userBId)) {
+      return;
+    }
+
+    const journeyId = normalizeNotificationUuid(payload.journeyId);
+    const tierNumber = payload.tierNumber;
+    const notif: PushNotificationPayload = {
+      title: `Synthèse du palier ${tierNumber} prête`,
+      body: "Découvrez vos points communs et nouvelles pistes d'échange.",
+      data: {
+        type: 'SUMMARY_READY',
+        route: `/journeys/${journeyId}/tiers/${tierNumber}/revelation`,
+        journeyId,
+        tierNumber: String(tierNumber),
+      },
+    };
+
+    await this.dispatchToUsers([userAId, userBId], notif);
+  }
+
+  async onAccountDeleted(payload: AccountDeletedPayload): Promise<void> {
+    await this.tokenRepo.deleteAllForUser(normalizeNotificationUuid(payload.userId));
+  }
+
+  async onAccountStatusChanged(payload: AccountStatusChangedPayload): Promise<void> {
+    if (payload.status !== 'ACTIVE') {
+      await this.tokenRepo.deleteAllForUser(normalizeNotificationUuid(payload.userId));
+    }
+  }
+
+  private async dispatchToUser(
+    userId: string,
+    payload: PushNotificationPayload,
+  ): Promise<void> {
+    await this.dispatchToUsers([userId], payload);
+  }
+
+  private async dispatchToUsers(
+    rawUserIds: string[],
+    payload: PushNotificationPayload,
+  ): Promise<void> {
+    const userIds = Array.from(new Set(rawUserIds.map(normalizeNotificationUuid)));
+    if (userIds.length === 0) {
+      return;
+    }
+
+    const activeUserIds = await this.contextReader.findActiveUserIds(userIds);
+    const eligibleIds = userIds.filter((id) => activeUserIds.has(id));
+    if (eligibleIds.length === 0) {
+      return;
+    }
+
+    const tokenMap = await this.tokenRepo.findTokensByUserIds(eligibleIds);
+    const allTokens = Array.from(
+      new Set(
+        eligibleIds.flatMap((id) => tokenMap.get(id) ?? []),
+      ),
+    );
+    if (allTokens.length === 0) {
+      return;
+    }
+
+    const result = await this.pushSender.sendToTokens(allTokens, payload);
+    if (result.invalidTokens.length > 0) {
+      await this.tokenRepo.deleteTokens(result.invalidTokens);
+    }
+  }
+}

@@ -298,6 +298,18 @@ export class InMemoryE2ePrismaMock {
   readonly messages = new Map<string, E2eMessageRecord>();
   readonly reports = new Map<string, E2eReportRecord>();
   readonly moderationLogs: E2eModerationLogRecord[] = [];
+  readonly devicePushTokens = new Map<
+    string,
+    {
+      id: string;
+      userId: string;
+      token: string;
+      platform: 'ANDROID' | 'IOS' | 'WEB';
+      lastSeenAt: Date;
+      createdAt: Date;
+      updatedAt: Date;
+    }
+  >();
 
   private readonly rowLockTails = new Map<string, Promise<void>>();
 
@@ -321,6 +333,7 @@ export class InMemoryE2ePrismaMock {
     this.messages.clear();
     this.reports.clear();
     this.moderationLogs.length = 0;
+    this.devicePushTokens.clear();
     this.rowLockTails.clear();
   }
 
@@ -556,6 +569,21 @@ export class InMemoryE2ePrismaMock {
       this.users.set(updated.id, updated);
       const profile = this.profiles.get(updated.id) ?? null;
       return { ...updated, profile: profile ? { ...profile } : null };
+    },
+
+    findMany: async (args: {
+      where?: {
+        id?: { in?: string[] };
+        status?: AccountStatus;
+        deletedAt?: null;
+      };
+    }) => {
+      return Array.from(this.users.values()).filter((u) => {
+        if (args.where?.id?.in && !args.where.id.in.includes(u.id)) return false;
+        if (args.where?.status && u.status !== args.where.status) return false;
+        if (args.where?.deletedAt === null && u.deletedAt !== null) return false;
+        return true;
+      });
     },
   };
 
@@ -2289,6 +2317,72 @@ export class InMemoryE2ePrismaMock {
       const created: E2eReportRecord = { ...args.data };
       this.reports.set(created.id, created);
       return { ...created };
+    },
+  };
+
+  readonly devicePushToken = {
+    upsert: async (args: {
+      where: { token: string };
+      create: {
+        id: string;
+        userId: string;
+        token: string;
+        platform: 'ANDROID' | 'IOS' | 'WEB';
+        lastSeenAt: Date;
+      };
+      update: {
+        userId: string;
+        platform: 'ANDROID' | 'IOS' | 'WEB';
+        lastSeenAt: Date;
+      };
+    }) => {
+      const existing = this.devicePushTokens.get(args.where.token);
+      const now = args.create.lastSeenAt;
+      const record = existing
+        ? {
+            ...existing,
+            userId: args.update.userId,
+            platform: args.update.platform,
+            lastSeenAt: args.update.lastSeenAt,
+            updatedAt: new Date(),
+          }
+        : {
+            id: args.create.id,
+            userId: args.create.userId,
+            token: args.create.token,
+            platform: args.create.platform,
+            lastSeenAt: now,
+            createdAt: now,
+            updatedAt: now,
+          };
+      this.devicePushTokens.set(record.token, record);
+      return { ...record };
+    },
+    deleteMany: async (args: {
+      where: { userId?: string; token?: string | { in: string[] } };
+    }) => {
+      let count = 0;
+      for (const [tokenKey, row] of this.devicePushTokens.entries()) {
+        if (args.where.userId && row.userId !== args.where.userId) continue;
+        if (typeof args.where.token === 'string' && row.token !== args.where.token) continue;
+        if (
+          args.where.token &&
+          typeof args.where.token === 'object' &&
+          'in' in args.where.token &&
+          !args.where.token.in.includes(row.token)
+        ) {
+          continue;
+        }
+        this.devicePushTokens.delete(tokenKey);
+        count += 1;
+      }
+      return { count };
+    },
+    findMany: async (args: { where: { userId?: { in: string[] } } }) => {
+      const ids = args.where.userId?.in;
+      return Array.from(this.devicePushTokens.values())
+        .filter((row) => !ids || ids.includes(row.userId))
+        .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime());
     },
   };
 

@@ -13,6 +13,11 @@ import { OTP_EMAIL_SENDER_PORT } from '../../src/modules/auth/infrastructure/aut
 import { GenerateTierSummaryUseCase } from '../../src/modules/summary/application/use-cases/generate-tier-summary.use-case';
 import { NonJudgmentalSummaryGuard } from '../../src/modules/summary/domain/policies/non-judgmental-summary.guard';
 import { GenerateTierSummaryJobPayload } from '../../src/modules/answers/domain/ports/summary-job-producer.port';
+import {
+  PushNotificationPayload,
+} from '../../src/modules/notifications/domain/entities/notification-types';
+import { IPushSenderPort } from '../../src/modules/notifications/domain/ports/push-sender.port';
+import { PUSH_SENDER_PORT } from '../../src/modules/notifications/infrastructure/notifications.tokens';
 import { CLOCK_PORT, IClock } from '../../src/shared/domain/ports/clock.port';
 import { LlmJsonClient } from '../../src/shared/infrastructure/ai/llm-json.client';
 import { PrismaService } from '../../src/shared/infrastructure/prisma/prisma.service';
@@ -45,7 +50,16 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
 
   const prismaMock = new InMemoryE2ePrismaMock();
   const sentEmails: SendOtpEmailInput[] = [];
+  const sentPushes: Array<{ tokens: string[]; payload: PushNotificationPayload }> = [];
   const openSockets: TestSocketIoClient[] = [];
+
+  const pushSenderMock: IPushSenderPort = {
+    isConfigured: () => true,
+    sendToTokens: jest.fn(async (tokens: string[], payload: PushNotificationPayload) => {
+      sentPushes.push({ tokens: [...tokens], payload });
+      return { sentCount: tokens.length, invalidTokens: [] };
+    }),
+  };
 
   let clockTimeMs = Date.UTC(2026, 10, 28, 12, 0, 0);
   const testClock: IClock = {
@@ -102,6 +116,8 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
         generateJson: jest.fn(),
         generateText: jest.fn(),
       })
+      .overrideProvider(PUSH_SENDER_PORT)
+      .useValue(pushSenderMock)
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -380,6 +396,24 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
       updatedAt: now,
     });
 
+    // Register FCM tokens for Alice & Bob (B10)
+    await request(server)
+      .post('/api/v1/notifications/device-tokens')
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .send({
+        token: 'fcm-alice-e2e-token-1234567890',
+        platform: 'ANDROID',
+      })
+      .expect(201);
+    await request(server)
+      .post('/api/v1/notifications/device-tokens')
+      .set('Authorization', `Bearer ${bob.accessToken}`)
+      .send({
+        token: 'fcm-bob-e2e-token-1234567890',
+        platform: 'ANDROID',
+      })
+      .expect(201);
+
     // =========================================================================
     // 3. B3 + B4 — Daily suggestions (D7) & Mutual match -> atomic Match, Conversation (D5), DuoJourney (D1/D2, R3)
     // =========================================================================
@@ -510,6 +544,19 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
     expect(bobReplyRes.body.replyToMessageId).toBe(aliceMessageId);
     expect(bobReplyRes.body.replyTo?.messageId).toBe(aliceMessageId);
     expect(bobReplyRes.body.replyTo?.body).toBe(aliceMessageBody);
+
+    // B10 + R7: Match & Chat FCM pushes dispatched discreetly (no message plaintext in push payload)
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(
+      sentPushes.some((p) => p.payload.data.type === 'MATCH_CREATED'),
+    ).toBe(true);
+    const chatPush = sentPushes.find(
+      (p) =>
+        p.payload.data.type === 'CHAT_MESSAGE' &&
+        p.tokens.includes('fcm-bob-e2e-token-1234567890'),
+    );
+    expect(chatPush).toBeDefined();
+    expect(JSON.stringify(chatPush!.payload)).not.toContain(aliceMessageBody);
 
     // =========================================================================
     // 5. B4 + B5 — PARCOURS & RÉVÉLATION DIFFÉRÉE (R1 & R2)

@@ -10,6 +10,7 @@ import { AuthModule } from './modules/auth/infrastructure/auth.module';
 import { ChatModule } from './modules/chat/infrastructure/chat.module';
 import { JourneyModule } from './modules/journey/infrastructure/journey.module';
 import { MatchingModule } from './modules/matching/infrastructure/matching.module';
+import { NotificationsModule } from './modules/notifications/infrastructure/notifications.module';
 import { ProfilesModule } from './modules/profiles/infrastructure/profiles.module';
 import { SafetyModule } from './modules/safety/infrastructure/safety.module';
 import { SummaryModule } from './modules/summary/infrastructure/summary.module';
@@ -68,6 +69,7 @@ import { SharedModule } from './shared/infrastructure/shared.module';
     ChatModule,
     SafetyModule,
     AdminModule,
+    NotificationsModule,
   ],
   providers: [
     {
