@@ -33,7 +33,7 @@ interface ForbiddenRule {
 }
 
 const FORBIDDEN_JUDGMENT_RULES: readonly ForbiddenRule[] = [
-  { label: 'incompatible', pattern: /\bincompatibl(?:e|es|ite|ites)\b/ },
+  { label: 'incompatible', pattern: /\bincompatib(?:le|les|ilite|ilites)\b/ },
   { label: 'mauvais choix', pattern: /\bmauvais\s+choix\b/ },
   { label: 'mauvaise personne', pattern: /\bmauvaise\s+personne\b/ },
   { label: 'bonne personne', pattern: /\bbonne\s+personne\b/ },

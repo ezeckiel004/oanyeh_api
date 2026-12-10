@@ -60,6 +60,7 @@ describe('NonJudgmentalSummaryGuard (R5 & D3)', () => {
 
   it.each([
     ['incompatible', { headline: 'Duo incompatible' }],
+    ['incompatibilité', { summaryText: 'Votre incompatibilité est totale.' }],
     ['péché', { summaryText: 'Cette réponse relève du péché.' }],
     ['peche (sans accent)', { summaryText: 'Un peche grave dans vos choix.' }],
     ['mauvais choix', { summaryText: 'Vous avez fait un mauvais choix.' }],
