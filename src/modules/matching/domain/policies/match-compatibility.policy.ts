@@ -190,6 +190,21 @@ export class MatchCompatibilityPolicy {
     }
   }
 
+  static resolveMutualEffectiveMode(
+    caller: Pick<CandidateProfile, 'relationshipMode'>,
+    target: Pick<CandidateProfile, 'relationshipMode'>,
+    callerDecisionMode: MatchMode,
+    targetDecisionMode: MatchMode,
+  ): MatchMode | null {
+    if (callerDecisionMode === targetDecisionMode) {
+      return callerDecisionMode;
+    }
+    if (caller.relationshipMode === 'BOTH' && target.relationshipMode === 'BOTH') {
+      return 'FRIENDSHIP';
+    }
+    return null;
+  }
+
   static matchesMutualAgeRange(
     caller: Pick<CandidateProfile, 'birthDate' | 'ageRangeMin' | 'ageRangeMax'>,
     candidate: Pick<CandidateProfile, 'birthDate' | 'ageRangeMin' | 'ageRangeMax'>,

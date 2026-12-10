@@ -139,15 +139,26 @@ export class SubmitDecisionUseCase {
           isMutualMatch: false as const,
           matchId: null,
           conversationId: null,
+          effectiveMode: null,
         };
       }
 
       const reciprocal = await ctx.decisions.findDecision(targetUserId, userId);
-      if (!reciprocal || reciprocal.decision !== 'INTERESTED' || reciprocal.mode !== input.mode) {
+      const effectiveMode =
+        reciprocal && reciprocal.decision === 'INTERESTED'
+          ? MatchCompatibilityPolicy.resolveMutualEffectiveMode(
+              caller,
+              target,
+              input.mode,
+              reciprocal.mode,
+            )
+          : null;
+      if (!effectiveMode) {
         return {
           isMutualMatch: false as const,
           matchId: null,
           conversationId: null,
+          effectiveMode: null,
         };
       }
 
@@ -156,7 +167,7 @@ export class SubmitDecisionUseCase {
         conversationId: candidateConversationId,
         userLowId: pair.userLowId,
         userHighId: pair.userHighId,
-        effectiveMode: input.mode,
+        effectiveMode,
         matchedAt: now,
       });
 
@@ -164,6 +175,7 @@ export class SubmitDecisionUseCase {
         isMutualMatch: true as const,
         matchId: created.match.id,
         conversationId: created.conversationId,
+        effectiveMode,
       };
     });
 
@@ -183,7 +195,7 @@ export class SubmitDecisionUseCase {
           matchId: txResult.matchId,
           userLowId: pair.userLowId,
           userHighId: pair.userHighId,
-          effectiveMode: input.mode,
+          effectiveMode: txResult.effectiveMode,
           matchedAt: now,
         },
         undefined,
