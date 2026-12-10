@@ -40,21 +40,56 @@ export class SmtpOtpEmailSenderAdapter implements IOtpEmailSenderPort {
       "Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet e-mail.",
     ].join('\r\n');
 
-    const mimeMessage = [
-      `From: OANYEH <${safeFrom}>`,
-      `To: <${safeTo}>`,
-      `Subject: =?UTF-8?B?${Buffer.from(subject, 'utf8').toString('base64')}?=`,
-      'MIME-Version: 1.0',
-      'Content-Type: text/plain; charset=UTF-8',
-      'Content-Transfer-Encoding: 8bit',
-      '',
-      textBody,
-    ].join('\r\n');
+    if (this.host.toLowerCase() === 'api.brevo.com') {
+      await this.sendViaBrevoApi(safeFrom, safeTo, subject, textBody);
+    } else {
+      const mimeMessage = [
+        `From: OANYEH <${safeFrom}>`,
+        `To: <${safeTo}>`,
+        `Subject: =?UTF-8?B?${Buffer.from(subject, 'utf8').toString('base64')}?=`,
+        'MIME-Version: 1.0',
+        'Content-Type: text/plain; charset=UTF-8',
+        'Content-Transfer-Encoding: 8bit',
+        '',
+        textBody,
+      ].join('\r\n');
 
-    await this.sendViaSmtp(safeFrom, safeTo, mimeMessage);
+      await this.sendViaSmtp(safeFrom, safeTo, mimeMessage);
+    }
 
     // R7: Never log plaintext OTP code or recipient email.
     this.logger.log({ event: 'auth.otp_email_dispatched' }, SmtpOtpEmailSenderAdapter.name);
+  }
+
+  private async sendViaBrevoApi(
+    from: string,
+    to: string,
+    subject: string,
+    textContent: string,
+  ): Promise<void> {
+    if (!this.pass) {
+      throw new Error('BREVO_API_KEY (SMTP_PASS) is required when SMTP_HOST=api.brevo.com');
+    }
+
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        'api-key': this.pass,
+      },
+      body: JSON.stringify({
+        sender: { name: 'OANYEH', email: from },
+        to: [{ email: to }],
+        subject,
+        textContent,
+      }),
+      signal: AbortSignal.timeout(SMTP_TIMEOUT_MS),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Brevo API error: HTTP ${response.status}`);
+    }
   }
 
   private sanitizeHeaderValue(value: string): string {

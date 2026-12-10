@@ -36,6 +36,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         path: request.originalUrl ?? request.url,
         statusCode: mapped.statusCode,
         errorCode: mapped.errorCode,
+        ...(mapped.statusCode >= 500 && exception instanceof Error
+          ? { errorName: exception.name, errorMessage: exception.message }
+          : {}),
       },
       GlobalExceptionFilter.name,
     );
