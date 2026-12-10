@@ -42,8 +42,11 @@ export class SmtpOtpEmailSenderAdapter implements IOtpEmailSenderPort {
 
     const normalizedHost = this.host.trim().toLowerCase();
     const isBrevoApiKey = this.pass.trim().startsWith('xkeysib-');
+    const isResendApiKey = this.pass.trim().startsWith('re_');
 
-    if (normalizedHost === 'api.brevo.com' || isBrevoApiKey) {
+    if (normalizedHost === 'api.resend.com' || isResendApiKey) {
+      await this.sendViaResendApi(safeFrom, safeTo, subject, textBody);
+    } else if (normalizedHost === 'api.brevo.com' || isBrevoApiKey) {
       await this.sendViaBrevoApi(safeFrom, safeTo, subject, textBody);
     } else {
       const mimeMessage = [
@@ -93,6 +96,39 @@ export class SmtpOtpEmailSenderAdapter implements IOtpEmailSenderPort {
     if (!response.ok) {
       const errorBody = (await response.text().catch(() => '')).slice(0, 200);
       throw new Error(`Brevo API error: HTTP ${response.status}${errorBody ? ` - ${errorBody}` : ''}`);
+    }
+  }
+
+  private async sendViaResendApi(
+    from: string,
+    to: string,
+    subject: string,
+    textContent: string,
+  ): Promise<void> {
+    const apiKey = this.pass.trim();
+    if (!apiKey) {
+      throw new Error('RESEND_API_KEY (SMTP_PASS) is required when using Resend');
+    }
+
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        from: `OANYEH <${from}>`,
+        to: [to],
+        subject,
+        text: textContent,
+      }),
+      signal: AbortSignal.timeout(SMTP_TIMEOUT_MS),
+    });
+
+    if (!response.ok) {
+      const errorBody = (await response.text().catch(() => '')).slice(0, 200);
+      throw new Error(`Resend API error: HTTP ${response.status}${errorBody ? ` - ${errorBody}` : ''}`);
     }
   }
 
