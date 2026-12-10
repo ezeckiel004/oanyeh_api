@@ -43,28 +43,64 @@ export class SmtpOtpEmailSenderAdapter implements IOtpEmailSenderPort {
     const normalizedHost = this.host.trim().toLowerCase();
     const isBrevoApiKey = this.pass.trim().startsWith('xkeysib-');
     const isResendApiKey = this.pass.trim().startsWith('re_');
+    const transport =
+      normalizedHost === 'api.resend.com' || isResendApiKey
+        ? 'resend_https'
+        : normalizedHost === 'api.brevo.com' || isBrevoApiKey
+          ? 'brevo_https'
+          : 'smtp';
 
-    if (normalizedHost === 'api.resend.com' || isResendApiKey) {
-      await this.sendViaResendApi(safeFrom, safeTo, subject, textBody);
-    } else if (normalizedHost === 'api.brevo.com' || isBrevoApiKey) {
-      await this.sendViaBrevoApi(safeFrom, safeTo, subject, textBody);
-    } else {
-      const mimeMessage = [
-        `From: OANYEH <${safeFrom}>`,
-        `To: <${safeTo}>`,
-        `Subject: =?UTF-8?B?${Buffer.from(subject, 'utf8').toString('base64')}?=`,
-        'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=UTF-8',
-        'Content-Transfer-Encoding: 8bit',
-        '',
-        textBody,
-      ].join('\r\n');
+    try {
+      if (transport === 'resend_https') {
+        await this.sendViaResendApi(safeFrom, safeTo, subject, textBody);
+      } else if (transport === 'brevo_https') {
+        await this.sendViaBrevoApi(safeFrom, safeTo, subject, textBody);
+      } else {
+        const mimeMessage = [
+          `From: OANYEH <${safeFrom}>`,
+          `To: <${safeTo}>`,
+          `Subject: =?UTF-8?B?${Buffer.from(subject, 'utf8').toString('base64')}?=`,
+          'MIME-Version: 1.0',
+          'Content-Type: text/plain; charset=UTF-8',
+          'Content-Transfer-Encoding: 8bit',
+          '',
+          textBody,
+        ].join('\r\n');
 
-      await this.sendViaSmtp(safeFrom, safeTo, mimeMessage);
+        await this.sendViaSmtp(safeFrom, safeTo, mimeMessage);
+      }
+    } catch (error) {
+      // R7: Log technical transport failure without PII or OTP code.
+      this.logger.error(
+        {
+          event: 'auth.otp_email_failed',
+          transport,
+          host: normalizedHost,
+          port: this.port,
+          secure: this.secure,
+          errorName: error instanceof Error ? error.name : 'UnknownError',
+          errorMessage: this.describeError(error),
+        },
+        SmtpOtpEmailSenderAdapter.name,
+      );
+      throw error;
     }
 
     // R7: Never log plaintext OTP code or recipient email.
-    this.logger.log({ event: 'auth.otp_email_dispatched' }, SmtpOtpEmailSenderAdapter.name);
+    this.logger.log({ event: 'auth.otp_email_dispatched', transport }, SmtpOtpEmailSenderAdapter.name);
+  }
+
+  private describeError(error: unknown): string {
+    if (!(error instanceof Error)) {
+      return String(error);
+    }
+    const code = (error as Error & { code?: unknown }).code;
+    const base = `${typeof code === 'string' ? `[${code}] ` : ''}${error.message}`.trim();
+    if (error instanceof AggregateError && Array.isArray(error.errors) && error.errors.length > 0) {
+      const nested = error.errors.map((inner) => this.describeError(inner)).join(' | ');
+      return `${base ? `${base} ` : ''}(${nested})`;
+    }
+    return base || error.name;
   }
 
   private async sendViaBrevoApi(

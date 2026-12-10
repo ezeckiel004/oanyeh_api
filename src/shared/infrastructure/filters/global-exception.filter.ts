@@ -37,7 +37,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         statusCode: mapped.statusCode,
         errorCode: mapped.errorCode,
         ...(mapped.statusCode >= 500 && exception instanceof Error
-          ? { errorName: exception.name, errorMessage: exception.message }
+          ? {
+              errorName: exception.name,
+              errorMessage: this.formatErrorMessage(exception),
+            }
           : {}),
       },
       GlobalExceptionFilter.name,
@@ -53,6 +56,30 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     };
 
     response.status(mapped.statusCode).json(payload);
+  }
+
+  private formatErrorMessage(error: Error): string {
+    const parts: string[] = [];
+    const code = (error as Error & { code?: unknown }).code;
+    if (typeof code === 'string' && code.length > 0) {
+      parts.push(`[${code}]`);
+    }
+    if (error.message) {
+      parts.push(error.message);
+    }
+    if (error instanceof AggregateError && Array.isArray(error.errors) && error.errors.length > 0) {
+      const nested = error.errors
+        .map((inner) => {
+          if (inner instanceof Error) {
+            const innerCode = (inner as Error & { code?: unknown }).code;
+            return `${typeof innerCode === 'string' ? `[${innerCode}] ` : ''}${inner.message}`;
+          }
+          return String(inner);
+        })
+        .join(' | ');
+      parts.push(`AggregateError(${nested})`);
+    }
+    return parts.join(' ').trim() || error.name;
   }
 
   private resolveRequestId(request: RequestWithId): string {
