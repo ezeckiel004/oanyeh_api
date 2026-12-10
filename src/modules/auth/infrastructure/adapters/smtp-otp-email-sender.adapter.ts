@@ -41,17 +41,24 @@ export class SmtpOtpEmailSenderAdapter implements IOtpEmailSenderPort {
     ].join('\r\n');
 
     const normalizedHost = this.host.trim().toLowerCase();
-    const isBrevoApiKey = this.pass.trim().startsWith('xkeysib-');
-    const isResendApiKey = this.pass.trim().startsWith('re_');
-    const transport =
-      normalizedHost === 'api.resend.com' || isResendApiKey
+    const trimmedPass = this.pass.trim();
+    const isAppsScript =
+      normalizedHost === 'script.google.com' ||
+      trimmedPass.startsWith('https://script.google.com/');
+    const isBrevoApiKey = trimmedPass.startsWith('xkeysib-');
+    const isResendApiKey = trimmedPass.startsWith('re_');
+    const transport = isAppsScript
+      ? 'apps_script_https'
+      : normalizedHost === 'api.resend.com' || isResendApiKey
         ? 'resend_https'
         : normalizedHost === 'api.brevo.com' || isBrevoApiKey
           ? 'brevo_https'
           : 'smtp';
 
     try {
-      if (transport === 'resend_https') {
+      if (transport === 'apps_script_https') {
+        await this.sendViaAppsScriptWebhook(safeTo, subject, textBody);
+      } else if (transport === 'resend_https') {
         await this.sendViaResendApi(safeFrom, safeTo, subject, textBody);
       } else if (transport === 'brevo_https') {
         await this.sendViaBrevoApi(safeFrom, safeTo, subject, textBody);
@@ -165,6 +172,54 @@ export class SmtpOtpEmailSenderAdapter implements IOtpEmailSenderPort {
     if (!response.ok) {
       const errorBody = (await response.text().catch(() => '')).slice(0, 200);
       throw new Error(`Resend API error: HTTP ${response.status}${errorBody ? ` - ${errorBody}` : ''}`);
+    }
+  }
+
+  private async sendViaAppsScriptWebhook(
+    to: string,
+    subject: string,
+    textContent: string,
+  ): Promise<void> {
+    const webhookUrl = this.pass.trim();
+    if (!webhookUrl.startsWith('https://script.google.com/')) {
+      throw new Error(
+        'SMTP_PASS must be the full https://script.google.com/macros/s/.../exec URL when SMTP_HOST=script.google.com',
+      );
+    }
+
+    const response = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        secret: this.user.trim(),
+        to,
+        subject,
+        text: textContent,
+      }),
+      redirect: 'follow',
+      signal: AbortSignal.timeout(SMTP_TIMEOUT_MS),
+    });
+
+    const rawBody = (await response.text().catch(() => '')).slice(0, 300);
+    if (!response.ok) {
+      throw new Error(
+        `Apps Script error: HTTP ${response.status}${rawBody ? ` - ${rawBody}` : ''}`,
+      );
+    }
+
+    try {
+      const parsed = JSON.parse(rawBody) as { ok?: boolean; error?: string };
+      if (parsed.ok === false) {
+        throw new Error(`Apps Script rejected request: ${parsed.error ?? 'unknown error'}`);
+      }
+    } catch (err) {
+      if (err instanceof SyntaxError) {
+        throw new Error(`Apps Script returned non-JSON response: ${rawBody}`);
+      }
+      throw err;
     }
   }
 
