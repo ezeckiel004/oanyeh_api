@@ -91,7 +91,8 @@ export class SmtpOtpEmailSenderAdapter implements IOtpEmailSenderPort {
     });
 
     if (!response.ok) {
-      throw new Error(`Brevo API error: HTTP ${response.status}`);
+      const errorBody = (await response.text().catch(() => '')).slice(0, 200);
+      throw new Error(`Brevo API error: HTTP ${response.status}${errorBody ? ` - ${errorBody}` : ''}`);
     }
   }
 
