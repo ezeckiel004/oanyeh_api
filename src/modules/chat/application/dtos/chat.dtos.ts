@@ -6,11 +6,21 @@ import {
   RelationshipModeType,
 } from '../../domain/entities/chat-types';
 
+export interface MessageReplyPreviewOutput {
+  messageId: string;
+  senderId: string;
+  senderType: MessageSenderType;
+  body: string;
+  createdAt: string;
+}
+
 export interface MessageViewOutput {
   messageId: string;
   conversationId: string;
   senderId: string;
   senderType: MessageSenderType;
+  replyToMessageId?: string | null;
+  replyTo?: MessageReplyPreviewOutput | null;
   body: string;
   readAt: string | null;
   createdAt: string;
@@ -90,6 +100,7 @@ export interface SendMessageInput {
   conversationId: string;
   body: string;
   clientMessageId?: string;
+  replyToMessageId?: string | null;
 }
 
 export interface SendMessageOutput extends MessageViewOutput {

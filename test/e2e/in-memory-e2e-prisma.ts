@@ -242,6 +242,7 @@ export interface E2eMessageRecord {
   conversationId: string;
   senderId: string | null;
   senderType?: 'USER' | 'AI_COMPANION';
+  replyToMessageId?: string | null;
   body: string;
   readAt: Date | null;
   createdAt: Date;
@@ -2148,8 +2149,25 @@ export class InMemoryE2ePrismaMock {
         senderType: r.senderType ?? (r.senderId ? ('USER' as const) : ('AI_COMPANION' as const)),
       }));
 
+      const decorated = normalized.map((r) => {
+        const parent = r.replyToMessageId ? this.messages.get(r.replyToMessageId) ?? null : null;
+        return {
+          ...r,
+          replyToMessageId: r.replyToMessageId ?? null,
+          replyTo: parent
+            ? {
+                id: parent.id,
+                senderId: parent.senderId,
+                senderType: parent.senderType ?? (parent.senderId ? 'USER' : 'AI_COMPANION'),
+                body: parent.body,
+                createdAt: parent.createdAt,
+              }
+            : null,
+        };
+      });
+
       if (args.select) {
-        return normalized.map((r) => {
+        return decorated.map((r) => {
           const projected: Record<string, unknown> = {};
           for (const [key, enabled] of Object.entries(args.select!)) {
             if (enabled) projected[key] = r[key as keyof typeof r];
@@ -2158,13 +2176,27 @@ export class InMemoryE2ePrismaMock {
         });
       }
 
-      return normalized;
+      return decorated;
     },
 
     findFirst: async (args: { where: { id: string; conversationId: string } }) => {
       const msg = this.messages.get(args.where.id);
       if (!msg || msg.conversationId !== args.where.conversationId) return null;
-      return { ...msg, senderType: msg.senderType ?? (msg.senderId ? 'USER' : 'AI_COMPANION') };
+      const parent = msg.replyToMessageId ? this.messages.get(msg.replyToMessageId) ?? null : null;
+      return {
+        ...msg,
+        senderType: msg.senderType ?? (msg.senderId ? 'USER' : 'AI_COMPANION'),
+        replyToMessageId: msg.replyToMessageId ?? null,
+        replyTo: parent
+          ? {
+              id: parent.id,
+              senderId: parent.senderId,
+              senderType: parent.senderType ?? (parent.senderId ? 'USER' : 'AI_COMPANION'),
+              body: parent.body,
+              createdAt: parent.createdAt,
+            }
+          : null,
+      };
     },
 
     findUnique: async (args: { where: { id: string } }) => {
@@ -2186,6 +2218,7 @@ export class InMemoryE2ePrismaMock {
         conversationId: string;
         senderId: string | null;
         senderType?: 'USER' | 'AI_COMPANION';
+        replyToMessageId?: string | null;
         body: string;
         createdAt: Date;
       };
@@ -2193,10 +2226,25 @@ export class InMemoryE2ePrismaMock {
       const record: E2eMessageRecord = {
         ...args.data,
         senderType: args.data.senderType ?? (args.data.senderId ? 'USER' : 'AI_COMPANION'),
+        replyToMessageId: args.data.replyToMessageId ?? null,
         readAt: null,
       };
       this.messages.set(record.id, record);
-      return { ...record };
+      const parent = record.replyToMessageId
+        ? this.messages.get(record.replyToMessageId) ?? null
+        : null;
+      return {
+        ...record,
+        replyTo: parent
+          ? {
+              id: parent.id,
+              senderId: parent.senderId,
+              senderType: parent.senderType ?? (parent.senderId ? 'USER' : 'AI_COMPANION'),
+              body: parent.body,
+              createdAt: parent.createdAt,
+            }
+          : null,
+      };
     },
 
     updateMany: async (args: {

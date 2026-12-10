@@ -6,6 +6,7 @@ export interface CreateMessageData {
   conversationId: string;
   senderId: string | null;
   senderType?: MessageSenderType;
+  replyToMessageId?: string | null;
   body: string;
   createdAt: Date;
 }

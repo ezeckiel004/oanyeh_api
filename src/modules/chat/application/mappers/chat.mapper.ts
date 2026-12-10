@@ -8,11 +8,36 @@ import {
 import { PartnerSummaryPolicy } from '../../domain/policies/partner-summary.policy';
 import {
   ConversationListItemOutput,
+  MessageReplyPreviewOutput,
   MessageViewOutput,
   PartnerProfileSummaryOutput,
 } from '../dtos/chat.dtos';
 
+const MAX_REPLY_PREVIEW_LENGTH = 240;
+
+function truncateReplyPreview(body: string, maxLength = MAX_REPLY_PREVIEW_LENGTH): string {
+  const normalized = body.trim().replace(/\s+/g, ' ');
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+  return `${normalized.slice(0, maxLength - 1)}…`;
+}
+
 export class ChatMapper {
+  static toReplyPreview(message: MessageRecord['replyTo']): MessageReplyPreviewOutput | null {
+    if (!message) {
+      return null;
+    }
+    const senderType = message.senderType ?? (message.senderId ? 'USER' : 'AI_COMPANION');
+    return {
+      messageId: message.id,
+      senderId: message.senderId ?? AI_COMPANION_SENDER_ID,
+      senderType,
+      body: truncateReplyPreview(message.body),
+      createdAt: message.createdAt.toISOString(),
+    };
+  }
+
   static toMessageView(message: MessageRecord): MessageViewOutput {
     const senderType = message.senderType ?? (message.senderId ? 'USER' : 'AI_COMPANION');
     return {
@@ -20,6 +45,8 @@ export class ChatMapper {
       conversationId: message.conversationId,
       senderId: message.senderId ?? AI_COMPANION_SENDER_ID,
       senderType,
+      replyToMessageId: message.replyToMessageId ?? null,
+      replyTo: ChatMapper.toReplyPreview(message.replyTo),
       body: message.body,
       readAt: message.readAt ? message.readAt.toISOString() : null,
       createdAt: message.createdAt.toISOString(),

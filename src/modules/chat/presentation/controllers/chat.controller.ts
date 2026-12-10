@@ -131,6 +131,7 @@ export class ChatController {
       userId: user.userId,
       conversationId,
       body: body.body,
+      replyToMessageId: body.replyToMessageId ?? null,
     });
 
     return {
@@ -138,6 +139,8 @@ export class ChatController {
       conversationId: created.conversationId,
       senderId: created.senderId,
       senderType: created.senderType,
+      replyToMessageId: created.replyToMessageId ?? null,
+      replyTo: created.replyTo ?? null,
       body: created.body,
       readAt: created.readAt,
       createdAt: created.createdAt,

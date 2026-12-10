@@ -67,6 +67,7 @@ export interface MockChatMessage {
   conversationId: string;
   senderId: string | null;
   senderType?: 'USER' | 'AI_COMPANION';
+  replyToMessageId?: string | null;
   body: string;
   readAt: Date | null;
   createdAt: Date;
@@ -388,18 +389,12 @@ export class InMemoryChatPrismaMock {
       if (args.take !== undefined) {
         rows = rows.slice(0, args.take);
       }
-      return rows.map((m) => ({
-        ...m,
-        senderType: m.senderType ?? (m.senderId ? 'USER' : 'AI_COMPANION'),
-      }));
+      return rows.map((m) => this.decorateMessage(m));
     },
     findFirst: async (args: { where: { id: string; conversationId: string } }) => {
       const msg = this.messages.get(args.where.id);
       if (!msg || msg.conversationId !== args.where.conversationId) return null;
-      return {
-        ...msg,
-        senderType: msg.senderType ?? (msg.senderId ? 'USER' : 'AI_COMPANION'),
-      };
+      return this.decorateMessage(msg);
     },
     create: async (args: {
       data: {
@@ -407,6 +402,7 @@ export class InMemoryChatPrismaMock {
         conversationId: string;
         senderId: string | null;
         senderType?: 'USER' | 'AI_COMPANION';
+        replyToMessageId?: string | null;
         body: string;
         createdAt: Date;
       };
@@ -417,12 +413,13 @@ export class InMemoryChatPrismaMock {
         conversationId: args.data.conversationId,
         senderId: args.data.senderId,
         senderType,
+        replyToMessageId: args.data.replyToMessageId ?? null,
         body: args.data.body,
         readAt: null,
         createdAt: args.data.createdAt,
       };
       this.messages.set(record.id, record);
-      return { ...record };
+      return this.decorateMessage(record);
     },
     updateMany: async (args: {
       where: {
@@ -494,5 +491,23 @@ export class InMemoryChatPrismaMock {
 
       return true;
     });
+  }
+
+  private decorateMessage(msg: MockChatMessage) {
+    const parent = msg.replyToMessageId ? this.messages.get(msg.replyToMessageId) ?? null : null;
+    return {
+      ...msg,
+      senderType: msg.senderType ?? (msg.senderId ? 'USER' : 'AI_COMPANION'),
+      replyToMessageId: msg.replyToMessageId ?? null,
+      replyTo: parent
+        ? {
+            id: parent.id,
+            senderId: parent.senderId,
+            senderType: parent.senderType ?? (parent.senderId ? 'USER' : 'AI_COMPANION'),
+            body: parent.body,
+            createdAt: parent.createdAt,
+          }
+        : null,
+    };
   }
 }

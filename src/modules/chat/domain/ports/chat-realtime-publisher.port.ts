@@ -53,12 +53,22 @@ export interface JourneyStatusChangedWsPayload {
   changedAt: string;
 }
 
+export interface MessageReplyPreviewWsPayload {
+  messageId: string;
+  senderId: string;
+  senderType: MessageSenderType;
+  body: string;
+  createdAt: string;
+}
+
 export interface MessageCreatedWsPayload {
   messageId: string;
   conversationId: string;
   clientMessageId?: string;
   senderId: string;
   senderType?: MessageSenderType;
+  replyToMessageId?: string | null;
+  replyTo?: MessageReplyPreviewWsPayload | null;
   body: string;
   createdAt: string;
 }

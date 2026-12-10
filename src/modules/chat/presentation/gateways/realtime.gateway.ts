@@ -159,7 +159,21 @@ export class RealtimeGateway
   async handleSendMessage(
     @ConnectedSocket() client: AuthedSocket,
     @WsMessageBody() payload: unknown,
-  ): Promise<WsAckResponse<{ messageId: string; clientMessageId?: string; createdAt: string }>> {
+  ): Promise<
+    WsAckResponse<{
+      messageId: string;
+      clientMessageId?: string;
+      replyToMessageId?: string | null;
+      replyTo?: {
+        messageId: string;
+        senderId: string;
+        senderType: 'USER' | 'AI_COMPANION';
+        body: string;
+        createdAt: string;
+      } | null;
+      createdAt: string;
+    }>
+  > {
     const userId = await this.requireSocketUserId(client);
     if (!userId) {
       return { ok: false, errorCode: 'UNAUTHORIZED', message: 'Authentification requise.' };
@@ -174,6 +188,26 @@ export class RealtimeGateway
     const body = typeof record.body === 'string' ? record.body : '';
     const clientMessageId =
       typeof record.clientMessageId === 'string' ? record.clientMessageId : undefined;
+    const rawReplyTo = record.replyToMessageId;
+    let replyToMessageId: string | null = null;
+    if (rawReplyTo !== undefined && rawReplyTo !== null && rawReplyTo !== '') {
+      if (typeof rawReplyTo !== 'string') {
+        return {
+          ok: false,
+          errorCode: 'VALIDATION_ERROR',
+          message: "L'identifiant du message cité doit être un UUID valide.",
+        };
+      }
+      const normalizedReply = normalizeUuid(rawReplyTo);
+      if (!isValidUuidV4(normalizedReply)) {
+        return {
+          ok: false,
+          errorCode: 'VALIDATION_ERROR',
+          message: "L'identifiant du message cité doit être un UUID valide.",
+        };
+      }
+      replyToMessageId = normalizedReply;
+    }
 
     if (!conversationId) {
       return {
@@ -189,6 +223,7 @@ export class RealtimeGateway
         conversationId,
         body,
         clientMessageId,
+        replyToMessageId,
       });
 
       this.logger.log(
@@ -206,6 +241,8 @@ export class RealtimeGateway
         data: {
           messageId: result.messageId,
           ...(result.clientMessageId ? { clientMessageId: result.clientMessageId } : {}),
+          replyToMessageId: result.replyToMessageId ?? null,
+          replyTo: result.replyTo ?? null,
           createdAt: result.createdAt,
         },
       };

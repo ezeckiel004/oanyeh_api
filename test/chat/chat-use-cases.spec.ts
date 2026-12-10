@@ -9,8 +9,10 @@ import { HandleDomainRealtimeEventsUseCase } from '../../src/modules/chat/applic
 import {
   ChatRateLimitExceededError,
   InvalidClientMessageIdError,
+  InvalidReplyToMessageIdError,
   MessageNotFoundError,
 } from '../../src/modules/chat/domain/errors/chat.errors';
+import { PostAiCompanionMessageUseCase } from '../../src/modules/chat/application/use-cases/post-ai-companion-message.use-case';
 import { CursorPagination } from '../../src/modules/chat/domain/policies/cursor-pagination.policy';
 import { IChatJourneyReader } from '../../src/modules/chat/domain/ports/chat-journey-reader.port';
 import { IChatMatchContextReader } from '../../src/modules/chat/domain/ports/chat-match-context-reader.port';
@@ -325,6 +327,8 @@ describe('Chat Application Use-Cases (unit)', () => {
       conversationId: CONV_ID,
       senderId: USER_A,
       senderType: 'USER',
+      replyToMessageId: null,
+      replyTo: null,
       body: 'Bonjour !',
       readAt: null,
       createdAt: FIXED_NOW.toISOString(),
@@ -343,9 +347,117 @@ describe('Chat Application Use-Cases (unit)', () => {
       clientMessageId: CLIENT_MSG_ID,
       senderId: USER_A,
       senderType: 'USER',
+      replyToMessageId: null,
+      replyTo: null,
       body: 'Bonjour !',
       createdAt: FIXED_NOW.toISOString(),
     });
+  });
+
+  it('SendMessageUseCase supports WhatsApp quote-reply, rejects invalid/foreign target, and notifies AI companion when replying to AI', async () => {
+    const mocks = createMocks();
+    mocks.conversationRepo.findAccessContext.mockResolvedValue({
+      conversation: {
+        id: CONV_ID,
+        matchId: MATCH_ID,
+        participantAId: USER_A,
+        participantBId: USER_B,
+        isReadOnly: false,
+        aiCompanionEnabled: true,
+        lastMessageAt: null,
+        createdAt: FIXED_NOW,
+      },
+      matchStatus: 'ACTIVE',
+      isBlockedEitherWay: false,
+      partnerAccountStatus: 'ACTIVE',
+    });
+
+    const quotedAiId = '99999999-9999-4999-8999-999999999999';
+    mocks.messageRepo.findByIdInConversation.mockResolvedValue({
+      id: quotedAiId,
+      conversationId: CONV_ID,
+      senderId: null,
+      senderType: 'AI_COMPANION',
+      body: 'Quel est votre meilleur souvenir ?',
+      readAt: null,
+      createdAt: new Date('2026-11-28T11:55:00.000Z'),
+    });
+    mocks.messageRepo.create.mockResolvedValue({
+      id: MSG_ID,
+      conversationId: CONV_ID,
+      senderId: USER_A,
+      senderType: 'USER',
+      replyToMessageId: quotedAiId,
+      replyTo: {
+        id: quotedAiId,
+        senderId: null,
+        senderType: 'AI_COMPANION',
+        body: 'Quel est votre meilleur souvenir ?',
+        createdAt: new Date('2026-11-28T11:55:00.000Z'),
+      },
+      body: 'Notre voyage en Italie !',
+      readAt: null,
+      createdAt: FIXED_NOW,
+    });
+
+    const companionStub = {
+      execute: jest.fn().mockResolvedValue(undefined),
+      tryGentleNudge: jest.fn().mockResolvedValue(undefined),
+    } as unknown as PostAiCompanionMessageUseCase;
+
+    const useCase = new SendMessageUseCase(
+      mocks.conversationRepo,
+      mocks.unitOfWork,
+      mocks.rateLimiter,
+      mocks.eventBus,
+      mocks.realtimePublisher,
+      clock,
+      idGenerator,
+      companionStub,
+    );
+
+    const output = await useCase.execute({
+      userId: USER_A,
+      conversationId: CONV_ID,
+      body: 'Notre voyage en Italie !',
+      replyToMessageId: quotedAiId.toUpperCase(),
+    });
+
+    expect(output.replyToMessageId).toBe(quotedAiId);
+    expect(output.replyTo).toEqual({
+      messageId: quotedAiId,
+      senderId: '00000000-0000-0000-0000-000000000000',
+      senderType: 'AI_COMPANION',
+      body: 'Quel est votre meilleur souvenir ?',
+      createdAt: '2026-11-28T11:55:00.000Z',
+    });
+
+    await new Promise((resolve) => setImmediate(resolve));
+    expect((companionStub.execute as jest.Mock).mock.calls).toHaveLength(1);
+    expect((companionStub.execute as jest.Mock).mock.calls[0][0]).toMatchObject({
+      conversationId: CONV_ID,
+      promptKind: 'CUSTOM',
+      requireEnabled: true,
+    });
+
+    await expect(
+      useCase.execute({
+        userId: USER_A,
+        conversationId: CONV_ID,
+        body: 'Bad id',
+        replyToMessageId: 'not-a-uuid',
+      }),
+    ).rejects.toThrow(InvalidReplyToMessageIdError);
+
+    mocks.messageRepo.findByIdInConversation.mockResolvedValueOnce(null);
+    await expect(
+      useCase.execute({
+        userId: USER_A,
+        conversationId: CONV_ID,
+        body: 'Foreign message',
+        replyToMessageId: quotedAiId,
+      }),
+    ).rejects.toThrow(MessageNotFoundError);
   });
 
   it('SendMessageUseCase rejects invalid clientMessageId and enforces rate limits', async () => {

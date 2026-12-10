@@ -1,11 +1,23 @@
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../shared/infrastructure/prisma/prisma.service';
-import { MessageRecord, MessageSenderType } from '../../domain/entities/chat-types';
+import {
+  MessageRecord,
+  MessageReplyPreviewRecord,
+  MessageSenderType,
+} from '../../domain/entities/chat-types';
 import { CursorPosition } from '../../domain/policies/cursor-pagination.policy';
 import { CreateMessageData, IMessageRepository } from '../../domain/ports/message.repository.port';
 import { normalizeUuid } from '../../domain/value-objects/uuid.vo';
 
 type PrismaClientLike = PrismaService | Prisma.TransactionClient;
+
+const REPLY_TO_SELECT = {
+  id: true,
+  senderId: true,
+  senderType: true,
+  body: true,
+  createdAt: true,
+} as const;
 
 export class PrismaMessageRepository implements IMessageRepository {
   constructor(private readonly prisma: PrismaClientLike) {}
@@ -36,6 +48,9 @@ export class PrismaMessageRepository implements IMessageRepository {
       where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit,
+      include: {
+        replyTo: { select: REPLY_TO_SELECT },
+      },
     });
 
     return rows.map((row) => this.toMessageRecord(row));
@@ -53,6 +68,9 @@ export class PrismaMessageRepository implements IMessageRepository {
         id: messageId,
         conversationId,
       },
+      include: {
+        replyTo: { select: REPLY_TO_SELECT },
+      },
     });
 
     return row ? this.toMessageRecord(row) : null;
@@ -66,8 +84,12 @@ export class PrismaMessageRepository implements IMessageRepository {
         conversationId: normalizeUuid(data.conversationId),
         senderId: data.senderId ? normalizeUuid(data.senderId) : null,
         senderType,
+        replyToMessageId: data.replyToMessageId ? normalizeUuid(data.replyToMessageId) : null,
         body: data.body,
         createdAt: data.createdAt,
+      },
+      include: {
+        replyTo: { select: REPLY_TO_SELECT },
       },
     });
 
@@ -115,15 +137,34 @@ export class PrismaMessageRepository implements IMessageRepository {
     conversationId: string;
     senderId: string | null;
     senderType?: MessageSenderType;
+    replyToMessageId?: string | null;
+    replyTo?: {
+      id: string;
+      senderId: string | null;
+      senderType: MessageSenderType;
+      body: string;
+      createdAt: Date;
+    } | null;
     body: string;
     readAt: Date | null;
     createdAt: Date;
   }): MessageRecord {
+    const replyTo: MessageReplyPreviewRecord | null = row.replyTo
+      ? {
+          id: row.replyTo.id,
+          senderId: row.replyTo.senderId,
+          senderType: row.replyTo.senderType,
+          body: row.replyTo.body,
+          createdAt: row.replyTo.createdAt,
+        }
+      : null;
     return {
       id: row.id,
       conversationId: row.conversationId,
       senderId: row.senderId,
       senderType: row.senderType ?? (row.senderId ? 'USER' : 'AI_COMPANION'),
+      replyToMessageId: row.replyToMessageId ?? null,
+      replyTo,
       body: row.body,
       readAt: row.readAt,
       createdAt: row.createdAt,

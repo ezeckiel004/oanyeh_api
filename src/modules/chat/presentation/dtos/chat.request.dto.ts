@@ -56,6 +56,15 @@ export class SendMessageRequestDto {
   @MinLength(1, { message: 'Le message doit contenir au moins 1 caractère.' })
   @MaxLength(2000, { message: 'Le message ne peut pas dépasser 2000 caractères.' })
   body!: string;
+
+  @ApiPropertyOptional({ format: 'uuid', nullable: true })
+  @IsOptional()
+  @ValidateIf((_obj, value) => value !== null && value !== undefined)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsUUID('4', { message: "L'identifiant du message cité doit être un UUID valide." })
+  replyToMessageId?: string | null;
 }
 
 export class MarkReadRequestDto {

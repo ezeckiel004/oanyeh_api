@@ -522,6 +522,8 @@ describe('Chat Module HTTP + WebSocket Integration (/api/v1/conversations* & /re
       clientMessageId: clientMsgId,
       senderId: SARAH_ID,
       senderType: 'USER',
+      replyToMessageId: null,
+      replyTo: null,
       body: wsSecretMessage,
       createdAt: sendAck.data.createdAt,
     });
@@ -758,5 +760,104 @@ describe('Chat Module HTTP + WebSocket Integration (/api/v1/conversations* & /re
       .send({ enabled: true })
       .expect(200);
     expect(resumeRes.body.aiCompanionEnabled).toBe(true);
+  });
+
+  it('supports WhatsApp-style quote-reply over REST and WebSocket while blocking cross-conversation tags', async () => {
+    seedActivePair();
+
+    // Seed an original message from Sarah
+    const origRes = await request(app.getHttpServer())
+      .post(`/api/v1/conversations/${CONV_ID}/messages`)
+      .set('Authorization', authHeader(SARAH_ID))
+      .send({ body: 'On se prend un café samedi matin ?' })
+      .expect(201);
+    const origId = origRes.body.messageId as string;
+
+    // David replies tagging Sarah's message via REST
+    const replyRes = await request(app.getHttpServer())
+      .post(`/api/v1/conversations/${CONV_ID}/messages`)
+      .set('Authorization', authHeader(DAVID_ID))
+      .send({
+        body: 'Avec grand plaisir, vers 10h !',
+        replyToMessageId: origId,
+      })
+      .expect(201);
+
+    expect(replyRes.body.replyToMessageId).toBe(origId);
+    expect(replyRes.body.replyTo).toMatchObject({
+      messageId: origId,
+      senderId: SARAH_ID,
+      senderType: 'USER',
+      body: 'On se prend un café samedi matin ?',
+    });
+
+    // History returns replyTo metadata cleanly
+    const listRes = await request(app.getHttpServer())
+      .get(`/api/v1/conversations/${CONV_ID}/messages`)
+      .set('Authorization', authHeader(SARAH_ID))
+      .expect(200);
+    const taggedItem = listRes.body.items.find(
+      (item: { messageId: string }) => item.messageId === replyRes.body.messageId,
+    );
+    expect(taggedItem.replyToMessageId).toBe(origId);
+    expect(taggedItem.replyTo.body).toBe('On se prend un café samedi matin ?');
+
+    // Cross-conversation or unknown messageId -> 404 NOT_FOUND
+    await request(app.getHttpServer())
+      .post(`/api/v1/conversations/${CONV_ID}/messages`)
+      .set('Authorization', authHeader(DAVID_ID))
+      .send({
+        body: 'Cross conversation attack',
+        replyToMessageId: '00000000-0000-4000-8000-000000000999',
+      })
+      .expect(404);
+
+    // Connect both sockets and test WS chat.send_message with replyToMessageId
+    const sarahSocket = await TestSocketIoClient.connect(baseUrl, {
+      auth: { token: makeToken(SARAH_ID) },
+    });
+    const davidSocket = await TestSocketIoClient.connect(baseUrl, {
+      auth: { token: makeToken(DAVID_ID) },
+    });
+    openClients.push(sarahSocket, davidSocket);
+
+    await Promise.all([
+      sarahSocket.waitForEvent('system.connected'),
+      davidSocket.waitForEvent('system.connected'),
+    ]);
+
+    expect(
+      await sarahSocket.emitWithAck('chat.join_conversation', { conversationId: CONV_ID }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await davidSocket.emitWithAck('chat.join_conversation', { conversationId: CONV_ID }),
+    ).toMatchObject({ ok: true });
+
+    const davidReceivedPromise = davidSocket.waitForEvent<{
+      messageId: string;
+      replyToMessageId?: string | null;
+      replyTo?: { messageId: string; body: string } | null;
+    }>('chat.message_created');
+
+    const wsAck = await sarahSocket.emitWithAck<{
+      ok: boolean;
+      data?: { replyToMessageId?: string | null; replyTo?: { messageId: string } | null };
+    }>('chat.send_message', {
+      conversationId: CONV_ID,
+      clientMessageId: '88888888-8888-4888-8888-888888888888',
+      body: 'Parfait pour 10h !',
+      replyToMessageId: replyRes.body.messageId,
+    });
+
+    expect(wsAck.ok).toBe(true);
+    expect(wsAck.data?.replyToMessageId).toBe(replyRes.body.messageId);
+    expect(wsAck.data?.replyTo?.messageId).toBe(replyRes.body.messageId);
+
+    const broadcasted = await davidReceivedPromise;
+    expect(broadcasted.replyToMessageId).toBe(replyRes.body.messageId);
+    expect(broadcasted.replyTo).toMatchObject({
+      messageId: replyRes.body.messageId,
+      body: 'Avec grand plaisir, vers 10h !',
+    });
   });
 });

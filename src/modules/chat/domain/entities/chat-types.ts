@@ -58,11 +58,21 @@ export interface ConversationRecord {
   createdAt: Date;
 }
 
+export interface MessageReplyPreviewRecord {
+  id: string;
+  senderId: string | null;
+  senderType: MessageSenderType;
+  body: string;
+  createdAt: Date;
+}
+
 export interface MessageRecord {
   id: string;
   conversationId: string;
   senderId: string | null;
   senderType?: MessageSenderType;
+  replyToMessageId?: string | null;
+  replyTo?: MessageReplyPreviewRecord | null;
   body: string;
   readAt: Date | null;
   createdAt: Date;

@@ -5,6 +5,8 @@ import { ChatMessageCreatedEvent } from '../../../../shared/events/chat.events';
 import {
   ChatRateLimitExceededError,
   InvalidClientMessageIdError,
+  InvalidReplyToMessageIdError,
+  MessageNotFoundError,
 } from '../../domain/errors/chat.errors';
 import { ConversationAccessPolicy } from '../../domain/policies/conversation-access.policy';
 import { IChatRateLimiter } from '../../domain/ports/chat-rate-limiter.port';
@@ -35,6 +37,7 @@ export class SendMessageUseCase {
     const senderId = normalizeUuid(input.userId);
     const conversationId = normalizeUuid(input.conversationId);
     const clientMessageId = this.normalizeClientMessageId(input.clientMessageId);
+    const replyToMessageId = this.normalizeReplyToMessageId(input.replyToMessageId);
 
     const accessContext = await this.conversationRepo.findAccessContext(conversationId);
     const authorized = ConversationAccessPolicy.assertCanSend(accessContext, senderId);
@@ -50,11 +53,21 @@ export class SendMessageUseCase {
 
     const messageId = this.idGenerator.nextUuid();
     const created = await this.unitOfWork.runInTransaction(async (ctx) => {
+      let resolvedReplyToId: string | null = null;
+      if (replyToMessageId) {
+        const target = await ctx.messages.findByIdInConversation(conversationId, replyToMessageId);
+        if (!target) {
+          throw new MessageNotFoundError();
+        }
+        resolvedReplyToId = target.id;
+      }
+
       const message = await ctx.messages.create({
         id: messageId,
         conversationId,
         senderId,
         senderType: 'USER',
+        replyToMessageId: resolvedReplyToId,
         body: validatedBody.value,
         createdAt: now,
       });
@@ -77,26 +90,35 @@ export class SendMessageUseCase {
       ),
     );
 
+    const view = ChatMapper.toMessageView(created);
+
     this.realtimePublisher.emitMessageCreated(recipientId, {
-      messageId: created.id,
-      conversationId: created.conversationId,
+      messageId: view.messageId,
+      conversationId: view.conversationId,
       ...(clientMessageId ? { clientMessageId } : {}),
-      senderId: created.senderId ?? senderId,
-      senderType: 'USER',
-      body: created.body,
-      createdAt: created.createdAt.toISOString(),
+      senderId: view.senderId,
+      senderType: view.senderType,
+      replyToMessageId: view.replyToMessageId ?? null,
+      replyTo: view.replyTo ?? null,
+      body: view.body,
+      createdAt: view.createdAt,
     });
 
     if (this.postAiCompanionMessageUseCase && (authorized.conversation.aiCompanionEnabled ?? true)) {
       const companionUseCase = this.postAiCompanionMessageUseCase;
       const isDirectMention = OANYEH_MENTION_REGEX.test(validatedBody.value);
+      const isReplyToAi = created.replyTo?.senderType === 'AI_COMPANION';
       setImmediate(() => {
-        if (isDirectMention) {
+        if (isDirectMention || isReplyToAi) {
+          const replyContext =
+            isReplyToAi && created.replyTo
+              ? `[Réponse à ton message précédent : "${created.replyTo.body.slice(0, 160)}"] ${validatedBody.value}`
+              : validatedBody.value;
           void companionUseCase
             .execute({
               conversationId,
               promptKind: 'CUSTOM',
-              userPrompt: validatedBody.value,
+              userPrompt: replyContext,
               requireEnabled: true,
             })
             .catch(() => undefined);
@@ -106,11 +128,27 @@ export class SendMessageUseCase {
       });
     }
 
-    const view = ChatMapper.toMessageView(created);
     return {
       ...view,
       ...(clientMessageId ? { clientMessageId } : {}),
     };
+  }
+
+  private normalizeReplyToMessageId(raw?: string | null): string | null {
+    if (raw === undefined || raw === null) {
+      return null;
+    }
+    if (typeof raw !== 'string') {
+      throw new InvalidReplyToMessageIdError();
+    }
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) {
+      return null;
+    }
+    if (!isValidUuidV4(trimmed)) {
+      throw new InvalidReplyToMessageIdError();
+    }
+    return normalizeUuid(trimmed);
   }
 
   private normalizeClientMessageId(raw?: string): string | undefined {

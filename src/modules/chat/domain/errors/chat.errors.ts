@@ -71,6 +71,12 @@ export class InvalidClientMessageIdError extends ValidationDomainError {
   }
 }
 
+export class InvalidReplyToMessageIdError extends ValidationDomainError {
+  constructor() {
+    super("L'identifiant du message cité est invalide.");
+  }
+}
+
 export class ChatRateLimitExceededError extends RateLimitDomainError {
   constructor() {
     super(

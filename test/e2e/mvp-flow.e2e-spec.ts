@@ -14,6 +14,7 @@ import { GenerateTierSummaryUseCase } from '../../src/modules/summary/applicatio
 import { NonJudgmentalSummaryGuard } from '../../src/modules/summary/domain/policies/non-judgmental-summary.guard';
 import { GenerateTierSummaryJobPayload } from '../../src/modules/answers/domain/ports/summary-job-producer.port';
 import { CLOCK_PORT, IClock } from '../../src/shared/domain/ports/clock.port';
+import { LlmJsonClient } from '../../src/shared/infrastructure/ai/llm-json.client';
 import { PrismaService } from '../../src/shared/infrastructure/prisma/prisma.service';
 import { JOB_NAMES, QUEUE_NAMES } from '../../src/shared/infrastructure/queues/queue-names';
 import { RedisService } from '../../src/shared/infrastructure/redis/redis.service';
@@ -94,6 +95,13 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
       .useValue(otpEmailSenderMock)
       .overrideProvider(CLOCK_PORT)
       .useValue(testClock)
+      .overrideProvider(LlmJsonClient)
+      .useValue({
+        provider: 'heuristic',
+        isConfigured: false,
+        generateJson: jest.fn(),
+        generateText: jest.fn(),
+      })
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -494,11 +502,14 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
       .expect(204);
 
     const bobMessageBody = 'Bonjour Alice, très heureux de partager ces questions !';
-    await request(server)
+    const bobReplyRes = await request(server)
       .post(`/api/v1/conversations/${conversationId}/messages`)
       .set('Authorization', `Bearer ${bob.accessToken}`)
-      .send({ body: bobMessageBody })
+      .send({ body: bobMessageBody, replyToMessageId: aliceMessageId })
       .expect(201);
+    expect(bobReplyRes.body.replyToMessageId).toBe(aliceMessageId);
+    expect(bobReplyRes.body.replyTo?.messageId).toBe(aliceMessageId);
+    expect(bobReplyRes.body.replyTo?.body).toBe(aliceMessageBody);
 
     // =========================================================================
     // 5. B4 + B5 — PARCOURS & RÉVÉLATION DIFFÉRÉE (R1 & R2)

@@ -61,6 +61,23 @@ export class ChatPartnerProfileSummaryDto {
   values!: string[];
 }
 
+export class MessageReplyPreviewDto {
+  @ApiProperty({ format: 'uuid' })
+  messageId!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  senderId!: string;
+
+  @ApiProperty({ enum: MESSAGE_SENDER_TYPES })
+  senderType!: MessageSenderType;
+
+  @ApiProperty()
+  body!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  createdAt!: string;
+}
+
 export class MessageViewDto {
   @ApiProperty({ format: 'uuid' })
   messageId!: string;
@@ -73,6 +90,12 @@ export class MessageViewDto {
 
   @ApiProperty({ enum: MESSAGE_SENDER_TYPES })
   senderType!: MessageSenderType;
+
+  @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
+  replyToMessageId?: string | null;
+
+  @ApiPropertyOptional({ type: MessageReplyPreviewDto, nullable: true })
+  replyTo?: MessageReplyPreviewDto | null;
 
   @ApiProperty()
   body!: string;
