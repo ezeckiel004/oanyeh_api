@@ -65,8 +65,12 @@ import { AI_SUMMARY_PORT, HEURISTIC_SUMMARY_PORT, SUMMARY_REPOSITORY } from './s
     },
     {
       provide: GetTierSummaryUseCase,
-      inject: [SUMMARY_REPOSITORY],
-      useFactory: (summaryRepo: ISummaryRepository) => new GetTierSummaryUseCase(summaryRepo),
+      inject: [SUMMARY_REPOSITORY, GenerateTierSummaryUseCase, CLOCK_PORT],
+      useFactory: (
+        summaryRepo: ISummaryRepository,
+        generateTierSummaryUseCase: GenerateTierSummaryUseCase,
+        clock: IClock,
+      ) => new GetTierSummaryUseCase(summaryRepo, generateTierSummaryUseCase, clock),
     },
     {
       provide: GenerateTierSummaryUseCase,

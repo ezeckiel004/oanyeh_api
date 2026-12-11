@@ -17,6 +17,26 @@ const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 
+export const GEMINI_FALLBACK_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite-preview',
+  'gemini-flash-lite-latest',
+  'gemini-3-flash-preview',
+] as const;
+
+export function buildGeminiCandidateModels(preferredModel: string): string[] {
+  const normalized = preferredModel.trim();
+  const raw = normalized.length > 0 ? [normalized, ...GEMINI_FALLBACK_MODELS] : [...GEMINI_FALLBACK_MODELS];
+  return Array.from(new Set(raw));
+}
+
+export function isRetryableGeminiModelError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  return /\bHTTP (404|429|503)\b/.test(error.message);
+}
+
 @Injectable()
 export class LlmJsonClient {
   constructor(private readonly configService: ConfigService<EnvConfig, true>) {}
@@ -79,6 +99,32 @@ export class LlmJsonClient {
   }
 
   private async callGemini(
+    apiKey: string,
+    model: string,
+    options: LlmPromptOptions,
+    expectJson: boolean,
+    timeoutMs: number,
+  ): Promise<string> {
+    const candidatesToTry = buildGeminiCandidateModels(model);
+    let lastError: unknown;
+
+    for (let i = 0; i < candidatesToTry.length; i += 1) {
+      const candidateModel = candidatesToTry[i];
+      try {
+        return await this.callGeminiModel(apiKey, candidateModel, options, expectJson, timeoutMs);
+      } catch (error) {
+        lastError = error;
+        const hasNext = i < candidatesToTry.length - 1;
+        if (!hasNext || !isRetryableGeminiModelError(error)) {
+          throw error;
+        }
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error('Gemini indisponible.');
+  }
+
+  private async callGeminiModel(
     apiKey: string,
     model: string,
     options: LlmPromptOptions,

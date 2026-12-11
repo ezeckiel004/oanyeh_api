@@ -1,3 +1,7 @@
+import {
+  buildGeminiCandidateModels,
+  isRetryableGeminiModelError,
+} from '../../../../shared/infrastructure/ai/llm-json.client';
 import { SummarySource } from '../../domain/entities/summary-types';
 import { MinimizedAiSummaryPayload } from '../../domain/policies/ai-payload-minimizer';
 import { AiGeneratedSummaryCandidate } from '../../domain/policies/non-judgmental-summary.guard';
@@ -33,7 +37,30 @@ export class GeminiSummaryAdapter implements IAiSummaryPort {
       throw new Error('AI_API_KEY manquante pour le fournisseur Gemini.');
     }
 
-    const url = `${this.baseUrl}/models/${encodeURIComponent(this.model)}:generateContent?key=${encodeURIComponent(this.options.apiKey)}`;
+    const candidatesToTry = buildGeminiCandidateModels(this.model);
+    let lastError: unknown;
+
+    for (let i = 0; i < candidatesToTry.length; i += 1) {
+      const candidateModel = candidatesToTry[i];
+      try {
+        return await this.generateSummaryWithModel(candidateModel, payload);
+      } catch (error) {
+        lastError = error;
+        const hasNext = i < candidatesToTry.length - 1;
+        if (!hasNext || !isRetryableGeminiModelError(error)) {
+          throw error;
+        }
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error('Gemini indisponible.');
+  }
+
+  private async generateSummaryWithModel(
+    model: string,
+    payload: MinimizedAiSummaryPayload,
+  ): Promise<AiGeneratedSummaryCandidate> {
+    const url = `${this.baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(this.options.apiKey)}`;
     const data = await postAiJson(
       url,
       {},
