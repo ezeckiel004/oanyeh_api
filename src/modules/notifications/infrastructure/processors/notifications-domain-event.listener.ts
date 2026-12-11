@@ -13,7 +13,12 @@ import {
   JourneyPartnerAnsweredEvent,
   JourneyTierRevealedEvent,
 } from '../../../../shared/events/journey.events';
-import { MATCH_CREATED_EVENT, MatchCreatedEvent } from '../../../../shared/events/matching.events';
+import {
+  INTEREST_RECEIVED_EVENT,
+  InterestReceivedEvent,
+  MATCH_CREATED_EVENT,
+  MatchCreatedEvent,
+} from '../../../../shared/events/matching.events';
 import { SUMMARY_READY_EVENT, SummaryReadyEvent } from '../../../../shared/events/summary.events';
 import { PiiRedactingLogger } from '../../../../shared/infrastructure/logging/pii-redacting.logger';
 import { HandlePushDomainEventsUseCase } from '../../application/use-cases/handle-push-domain-events.use-case';
@@ -24,6 +29,13 @@ export class NotificationsDomainEventListener {
     private readonly handler: HandlePushDomainEventsUseCase,
     private readonly logger: PiiRedactingLogger,
   ) {}
+
+  @OnEvent(INTEREST_RECEIVED_EVENT)
+  async handleInterestReceived(event: InterestReceivedEvent): Promise<void> {
+    await this.runSafely('interest_received', () =>
+      this.handler.onInterestReceived(event.payload),
+    );
+  }
 
   @OnEvent(MATCH_CREATED_EVENT)
   async handleMatchCreated(event: MatchCreatedEvent): Promise<void> {

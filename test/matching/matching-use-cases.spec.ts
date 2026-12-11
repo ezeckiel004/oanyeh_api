@@ -2,6 +2,7 @@ import { PublicPartnerProfileMapper } from '../../src/modules/matching/applicati
 import { BlockUserUseCase } from '../../src/modules/matching/application/use-cases/block-user.use-case';
 import { GetDailySuggestionsUseCase } from '../../src/modules/matching/application/use-cases/get-daily-suggestions.use-case';
 import { ListBlocksUseCase } from '../../src/modules/matching/application/use-cases/list-blocks.use-case';
+import { ListIncomingInterestsUseCase } from '../../src/modules/matching/application/use-cases/list-incoming-interests.use-case';
 import { ListMatchesUseCase } from '../../src/modules/matching/application/use-cases/list-matches.use-case';
 import { SubmitDecisionUseCase } from '../../src/modules/matching/application/use-cases/submit-decision.use-case';
 import { UnblockUserUseCase } from '../../src/modules/matching/application/use-cases/unblock-user.use-case';
@@ -35,7 +36,11 @@ import { IDomainEventBus } from '../../src/shared/domain/ports/domain-event-bus.
 import { IIdGenerator } from '../../src/shared/domain/ports/id-generator.port';
 import { AccountBlockedEvent } from '../../src/shared/events/account.events';
 import { JourneyStatusChangedEvent } from '../../src/shared/events/journey.events';
-import { MatchCreatedEvent, MatchUnmatchedEvent } from '../../src/shared/events/matching.events';
+import {
+  InterestReceivedEvent,
+  MatchCreatedEvent,
+  MatchUnmatchedEvent,
+} from '../../src/shared/events/matching.events';
 import { PrismaService } from '../../src/shared/infrastructure/prisma/prisma.service';
 import { InMemoryMatchingPrismaMock } from './in-memory-matching-prisma';
 
@@ -60,6 +65,7 @@ describe('Matching Use-Cases (Unit)', () => {
 
   let getDailySuggestionsUseCase: GetDailySuggestionsUseCase;
   let submitDecisionUseCase: SubmitDecisionUseCase;
+  let listIncomingInterestsUseCase: ListIncomingInterestsUseCase;
   let listMatchesUseCase: ListMatchesUseCase;
   let unmatchUseCase: UnmatchUseCase;
   let listBlocksUseCase: ListBlocksUseCase;
@@ -122,6 +128,13 @@ describe('Matching Use-Cases (Unit)', () => {
       eventBus,
       clock,
       idGenerator,
+    );
+    listIncomingInterestsUseCase = new ListIncomingInterestsUseCase(
+      profileReader,
+      matchDecisionRepo,
+      matchRepo,
+      userBlockRepo,
+      clock,
     );
     listMatchesUseCase = new ListMatchesUseCase(matchRepo, profileReader, clock);
     unmatchUseCase = new UnmatchUseCase(matchRepo, unitOfWork, eventBus, clock);
@@ -379,7 +392,8 @@ describe('Matching Use-Cases (Unit)', () => {
       mode: 'DATING',
     });
     expect(first.isMutualMatch).toBe(false);
-    expect(publishedEvents).toHaveLength(0);
+    expect(publishedEvents).toHaveLength(1);
+    expect(publishedEvents[0]).toBeInstanceOf(InterestReceivedEvent);
 
     const second = await submitDecisionUseCase.execute({
       userId: DAVID_ID,
@@ -391,8 +405,8 @@ describe('Matching Use-Cases (Unit)', () => {
     expect(second.matchId).toBeTruthy();
     expect(second.conversationId).toBeTruthy();
 
-    expect(publishedEvents).toHaveLength(1);
-    expect(publishedEvents[0]).toBeInstanceOf(MatchCreatedEvent);
+    expect(publishedEvents).toHaveLength(2);
+    expect(publishedEvents[1]).toBeInstanceOf(MatchCreatedEvent);
 
     const matches = await listMatchesUseCase.execute({ userId: SARAH_ID });
     expect(matches.items).toHaveLength(1);
@@ -728,5 +742,140 @@ describe('Matching Use-Cases (Unit)', () => {
     const idempotentRaceUnmatch = new UnmatchUseCase(matchRepo, idempotentRaceUow, eventBus, clock);
     await idempotentRaceUnmatch.execute({ userId: SARAH_ID, matchId: 'm-race' });
     expect(publishedEvents).toHaveLength(0);
+  });
+
+  it('lists incoming interests (excluding decided/matched/blocked), prioritizes them in daily suggestions, and allows accepting outside suggestions even when outbound quota is exhausted', async () => {
+    const fourthId = '44444444-4444-4444-8444-444444444444';
+    const fifthId = '55555555-5555-4555-8555-555555555555';
+    prismaMock.seedUserAndProfile(
+      { id: SARAH_ID },
+      { gender: 'WOMAN', seekingGenders: ['MAN'], relationshipMode: 'BOTH' },
+    );
+    prismaMock.seedUserAndProfile(
+      { id: DAVID_ID },
+      {
+        displayName: 'David',
+        gender: 'MAN',
+        seekingGenders: ['WOMAN'],
+        relationshipMode: 'DATING',
+        values: [],
+        intentions: [],
+      },
+    );
+    prismaMock.seedUserAndProfile(
+      { id: ALEX_ID },
+      {
+        displayName: 'Alex',
+        gender: 'MAN',
+        seekingGenders: ['WOMAN'],
+        relationshipMode: 'DATING',
+        values: ['HONESTY', 'KINDNESS'],
+        intentions: ['SERIOUS_RELATIONSHIP'],
+      },
+    );
+    prismaMock.seedUserAndProfile(
+      { id: fourthId },
+      {
+        displayName: 'Paul',
+        gender: 'MAN',
+        seekingGenders: ['WOMAN'],
+        relationshipMode: 'DATING',
+      },
+    );
+    prismaMock.seedUserAndProfile(
+      { id: fifthId },
+      {
+        displayName: 'Marc',
+        gender: 'MAN',
+        seekingGenders: ['WOMAN'],
+        relationshipMode: 'DATING',
+      },
+    );
+
+    // Seed incoming INTERESTED from David (newest), Paul (decided PASS by Sarah), Marc (blocked)
+    prismaMock.matchDecisions.push(
+      {
+        id: 'inc-david',
+        fromUserId: DAVID_ID,
+        toUserId: SARAH_ID,
+        decision: 'INTERESTED',
+        mode: 'DATING',
+        decidedAt: new Date('2026-11-28T11:30:00.000Z'),
+      },
+      {
+        id: 'inc-paul',
+        fromUserId: fourthId,
+        toUserId: SARAH_ID,
+        decision: 'INTERESTED',
+        mode: 'DATING',
+        decidedAt: new Date('2026-11-28T11:00:00.000Z'),
+      },
+      {
+        id: 'dec-sarah-paul',
+        fromUserId: SARAH_ID,
+        toUserId: fourthId,
+        decision: 'PASS',
+        mode: 'DATING',
+        decidedAt: new Date('2026-11-28T11:10:00.000Z'),
+      },
+      {
+        id: 'inc-marc',
+        fromUserId: fifthId,
+        toUserId: SARAH_ID,
+        decision: 'INTERESTED',
+        mode: 'DATING',
+        decidedAt: new Date('2026-11-28T10:30:00.000Z'),
+      },
+    );
+    prismaMock.userBlocks.push({
+      id: 'blk-sarah-marc',
+      blockerUserId: SARAH_ID,
+      blockedUserId: fifthId,
+      createdAt: clock.now(),
+    });
+
+    // 1. Incoming interests lists only David (excludes Paul already decided & Marc blocked)
+    const incoming = await listIncomingInterestsUseCase.execute(SARAH_ID);
+    expect(incoming.total).toBe(1);
+    expect(incoming.items[0]).toMatchObject({
+      fromUserId: DAVID_ID,
+      mode: 'DATING',
+    });
+    expect(incoming.items[0].profile.displayName).toBe('David');
+
+    // 2. Daily suggestions rank David first with hasIncomingInterest=true + INCOMING_INTEREST tag
+    const suggestions = await getDailySuggestionsUseCase.execute({ userId: SARAH_ID });
+    expect(suggestions.items[0].profile.userId).toBe(DAVID_ID);
+    expect(suggestions.items[0].hasIncomingInterest).toBe(true);
+    expect(suggestions.items[0].reasonTags).toContain('INCOMING_INTEREST');
+    expect(suggestions.items[1].profile.userId).toBe(ALEX_ID);
+    expect(suggestions.items[1].hasIncomingInterest).toBe(false);
+
+    // 3. Even if David is NOT in Sarah's daily_suggestions AND Sarah already hit her 5 outbound quota today,
+    // Sarah can accept David's incoming interest and form a mutual match.
+    prismaMock.dailySuggestions.length = 0;
+    for (let i = 0; i < 5; i += 1) {
+      prismaMock.matchDecisions.push({
+        id: `quota-${i}`,
+        fromUserId: SARAH_ID,
+        toUserId: `99999999-9999-4999-8999-00000000001${i}`,
+        decision: 'PASS',
+        mode: 'DATING',
+        decidedAt: clock.now(),
+      });
+    }
+
+    const accepted = await submitDecisionUseCase.execute({
+      userId: SARAH_ID,
+      targetUserId: DAVID_ID,
+      decision: 'INTERESTED',
+      mode: 'DATING',
+    });
+    expect(accepted.isMutualMatch).toBe(true);
+    expect(accepted.matchId).toBeTruthy();
+
+    // Once matched, David no longer appears in incoming interests
+    const afterMatchIncoming = await listIncomingInterestsUseCase.execute(SARAH_ID);
+    expect(afterMatchIncoming.total).toBe(0);
   });
 });

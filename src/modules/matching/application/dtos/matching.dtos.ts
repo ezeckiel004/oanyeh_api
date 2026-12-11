@@ -35,8 +35,21 @@ export interface DailySuggestionItemOutput {
   suggestionId: string;
   rank: number;
   reasonTags: string[];
+  hasIncomingInterest: boolean;
   decided: boolean;
   profile: PublicPartnerProfileSummaryOutput;
+}
+
+export interface IncomingInterestItemOutput {
+  fromUserId: string;
+  mode: MatchMode;
+  decidedAt: string;
+  profile: PublicPartnerProfileSummaryOutput;
+}
+
+export interface IncomingInterestListOutput {
+  items: IncomingInterestItemOutput[];
+  total: number;
 }
 
 export interface DailySuggestionsOutput {

@@ -11,6 +11,7 @@ import { PrismaService } from '../../../shared/infrastructure/prisma/prisma.serv
 import { BlockUserUseCase } from '../application/use-cases/block-user.use-case';
 import { GetDailySuggestionsUseCase } from '../application/use-cases/get-daily-suggestions.use-case';
 import { ListBlocksUseCase } from '../application/use-cases/list-blocks.use-case';
+import { ListIncomingInterestsUseCase } from '../application/use-cases/list-incoming-interests.use-case';
 import { ListMatchesUseCase } from '../application/use-cases/list-matches.use-case';
 import { SubmitDecisionUseCase } from '../application/use-cases/submit-decision.use-case';
 import { UnblockUserUseCase } from '../application/use-cases/unblock-user.use-case';
@@ -158,6 +159,30 @@ import { PrismaUserBlockRepository } from './prisma/prisma-user-block.repository
         ),
     },
     {
+      provide: ListIncomingInterestsUseCase,
+      inject: [
+        MATCHING_PROFILE_READER,
+        MATCH_DECISION_REPOSITORY,
+        MATCH_REPOSITORY,
+        USER_BLOCK_REPOSITORY,
+        CLOCK_PORT,
+      ],
+      useFactory: (
+        profileReader: IMatchingProfileReader,
+        matchDecisionRepo: IMatchDecisionRepository,
+        matchRepo: IMatchRepository,
+        userBlockRepo: IUserBlockRepository,
+        clock: IClock,
+      ) =>
+        new ListIncomingInterestsUseCase(
+          profileReader,
+          matchDecisionRepo,
+          matchRepo,
+          userBlockRepo,
+          clock,
+        ),
+    },
+    {
       provide: ListMatchesUseCase,
       inject: [MATCH_REPOSITORY, MATCHING_PROFILE_READER, CLOCK_PORT],
       useFactory: (
@@ -214,6 +239,6 @@ import { PrismaUserBlockRepository } from './prisma/prisma-user-block.repository
       useFactory: (userBlockRepo: IUserBlockRepository) => new UnblockUserUseCase(userBlockRepo),
     },
   ],
-  exports: [USER_BLOCK_REPOSITORY, MATCH_REPOSITORY],
+  exports: [USER_BLOCK_REPOSITORY, MATCH_REPOSITORY, ListIncomingInterestsUseCase],
 })
 export class MatchingModule {}

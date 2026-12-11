@@ -4,7 +4,10 @@ import {
   JourneyPartnerAnsweredPayload,
   JourneyTierRevealedPayload,
 } from '../../../../shared/events/journey.events';
-import { MatchCreatedPayload } from '../../../../shared/events/matching.events';
+import {
+  InterestReceivedPayload,
+  MatchCreatedPayload,
+} from '../../../../shared/events/matching.events';
 import { SummaryReadyPayload } from '../../../../shared/events/summary.events';
 import {
   normalizeNotificationUuid,
@@ -20,6 +23,31 @@ export class HandlePushDomainEventsUseCase {
     private readonly contextReader: INotificationContextReader,
     private readonly pushSender: IPushSenderPort,
   ) {}
+
+  /**
+   * R7 privacy: pushes a discreet notification when someone sends an interest without revealing PII.
+   */
+  async onInterestReceived(payload: InterestReceivedPayload): Promise<void> {
+    if (!this.pushSender.isConfigured()) {
+      return;
+    }
+
+    const fromId = normalizeNotificationUuid(payload.fromUserId);
+    const toId = normalizeNotificationUuid(payload.toUserId);
+    if (fromId === toId || (await this.contextReader.areUsersBlocked(fromId, toId))) {
+      return;
+    }
+
+    await this.dispatchToUsers([toId], {
+      title: "Quelqu'un s'intéresse à vous",
+      body: 'Une personne souhaite démarrer un parcours OANYEH avec vous. Ouvrez vos matchs pour lui répondre.',
+      data: {
+        type: 'INTEREST_RECEIVED',
+        route: '/matches',
+        fromUserId: fromId,
+      },
+    });
+  }
 
   async onMatchCreated(payload: MatchCreatedPayload): Promise<void> {
     if (!this.pushSender.isConfigured()) {

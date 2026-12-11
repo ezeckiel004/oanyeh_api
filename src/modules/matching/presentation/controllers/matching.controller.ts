@@ -22,12 +22,14 @@ import { UnauthorizedDomainError } from '../../../../shared/domain/domain-error'
 import { CurrentUser } from '../../../../shared/infrastructure/auth/current-user.decorator';
 import { AuthenticatedUser } from '../../../../shared/infrastructure/auth/jwt-payload.type';
 import { GetDailySuggestionsUseCase } from '../../application/use-cases/get-daily-suggestions.use-case';
+import { ListIncomingInterestsUseCase } from '../../application/use-cases/list-incoming-interests.use-case';
 import { ListMatchesUseCase } from '../../application/use-cases/list-matches.use-case';
 import { SubmitDecisionUseCase } from '../../application/use-cases/submit-decision.use-case';
 import { UnmatchUseCase } from '../../application/use-cases/unmatch.use-case';
 import { GetDailySuggestionsQueryDto } from '../dtos/get-daily-suggestions.query.dto';
 import {
   DailySuggestionsResponseDto,
+  IncomingInterestListResponseDto,
   MatchListResponseDto,
   SubmitDecisionResponseDto,
 } from '../dtos/matching.response.dto';
@@ -47,6 +49,7 @@ export class MatchingController {
   constructor(
     private readonly getDailySuggestionsUseCase: GetDailySuggestionsUseCase,
     private readonly submitDecisionUseCase: SubmitDecisionUseCase,
+    private readonly listIncomingInterestsUseCase: ListIncomingInterestsUseCase,
     private readonly listMatchesUseCase: ListMatchesUseCase,
     private readonly unmatchUseCase: UnmatchUseCase,
   ) {}
@@ -97,6 +100,24 @@ export class MatchingController {
       decision: body.decision,
       mode: body.mode,
     });
+  }
+
+  @Get('incoming-interests')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'matching_listIncomingInterests',
+    summary:
+      "Liste des personnes qui ont déjà manifesté un intérêt envers l'utilisateur courant",
+  })
+  @ApiOkResponse({ type: IncomingInterestListResponseDto })
+  async listIncomingInterests(
+    @CurrentUser() user: AuthenticatedUser | undefined,
+  ): Promise<IncomingInterestListResponseDto> {
+    if (!user) {
+      throw new UnauthorizedDomainError('UNAUTHORIZED', 'Authentification requise.');
+    }
+
+    return this.listIncomingInterestsUseCase.execute(user.userId);
   }
 
   @Get('matches')

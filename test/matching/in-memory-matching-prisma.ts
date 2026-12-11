@@ -343,10 +343,37 @@ export class InMemoryMatchingPrismaMock {
       );
       return found ? { ...found } : null;
     },
-    findMany: async (args: { where: { fromUserId: string } }) => {
-      return this.matchDecisions
-        .filter((d) => d.fromUserId === args.where.fromUserId)
-        .map((d) => ({ toUserId: d.toUserId }));
+    findMany: async (args: {
+      where?: {
+        fromUserId?: string;
+        toUserId?: string;
+        decision?: DecisionType;
+      };
+      orderBy?: { decidedAt?: 'asc' | 'desc' };
+      select?: { toUserId?: boolean };
+    }) => {
+      const filtered = this.matchDecisions.filter((d) => {
+        if (args.where?.fromUserId && d.fromUserId !== args.where.fromUserId) {
+          return false;
+        }
+        if (args.where?.toUserId && d.toUserId !== args.where.toUserId) {
+          return false;
+        }
+        if (args.where?.decision && d.decision !== args.where.decision) {
+          return false;
+        }
+        return true;
+      });
+
+      if (args.orderBy?.decidedAt) {
+        const factor = args.orderBy.decidedAt === 'desc' ? -1 : 1;
+        filtered.sort((a, b) => (a.decidedAt.getTime() - b.decidedAt.getTime()) * factor);
+      }
+
+      if (args.select?.toUserId) {
+        return filtered.map((d) => ({ toUserId: d.toUserId }));
+      }
+      return filtered.map((d) => ({ ...d }));
     },
     count: async (args: { where: { fromUserId: string; decidedAt: { gte: Date; lt: Date } } }) => {
       return this.matchDecisions.filter(

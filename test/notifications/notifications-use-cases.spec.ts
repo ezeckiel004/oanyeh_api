@@ -233,4 +233,32 @@ describe('Notifications Module Use-Cases (unit)', () => {
     });
     expect(tokenRepo.deleteAllForUser).toHaveBeenCalledWith(ALICE);
   });
+
+  it('dispatches a discreet push notification on incoming interest routing to /matches', async () => {
+    const { tokenRepo, contextReader, pushSender } = createMocks();
+    tokenRepo.findTokensByUserIds.mockImplementation(async (userIds) => {
+      const map = new Map<string, string[]>();
+      if (userIds.includes(BOB)) map.set(BOB, [TOKEN_BOB]);
+      return map;
+    });
+
+    const handler = new HandlePushDomainEventsUseCase(tokenRepo, contextReader, pushSender);
+    await handler.onInterestReceived({
+      fromUserId: ALICE,
+      toUserId: BOB,
+      mode: 'DATING',
+      decidedAt: FIXED_NOW,
+    });
+
+    expect(pushSender.sendToTokens).toHaveBeenCalledTimes(1);
+    expect(pushSender.sendToTokens).toHaveBeenCalledWith([TOKEN_BOB], {
+      title: "Quelqu'un s'intéresse à vous",
+      body: 'Une personne souhaite démarrer un parcours OANYEH avec vous. Ouvrez vos matchs pour lui répondre.',
+      data: {
+        type: 'INTEREST_RECEIVED',
+        route: '/matches',
+        fromUserId: ALICE,
+      },
+    });
+  });
 });

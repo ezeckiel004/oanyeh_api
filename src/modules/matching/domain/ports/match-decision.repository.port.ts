@@ -12,6 +12,7 @@ export interface CreateMatchDecisionData {
 export interface IMatchDecisionRepository {
   findDecision(fromUserId: string, toUserId: string): Promise<MatchDecisionRecord | null>;
   findDecidedTargetIds(fromUserId: string): Promise<string[]>;
+  findIncomingInterestedDecisions(toUserId: string): Promise<MatchDecisionRecord[]>;
   countDecisionsInRange(
     fromUserId: string,
     startInclusive: Date,

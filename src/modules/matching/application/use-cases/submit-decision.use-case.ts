@@ -1,7 +1,10 @@
 import { IClock } from '../../../../shared/domain/ports/clock.port';
 import { IDomainEventBus } from '../../../../shared/domain/ports/domain-event-bus.port';
 import { IIdGenerator } from '../../../../shared/domain/ports/id-generator.port';
-import { MatchCreatedEvent } from '../../../../shared/events/matching.events';
+import {
+  InterestReceivedEvent,
+  MatchCreatedEvent,
+} from '../../../../shared/events/matching.events';
 import {
   AlreadyDecidedError,
   AlreadyMatchedError,
@@ -69,19 +72,25 @@ export class SubmitDecisionUseCase {
 
     const utcDateString = this.clock.todayUtcDateString();
     const dayBounds = DailyQuotaPolicy.toUtcDayBounds(utcDateString);
-    const decisionsTodayCount = await this.matchDecisionRepo.countDecisionsInRange(
-      userId,
-      dayBounds.dayStart,
-      dayBounds.dayEnd,
-    );
-    this.dailyQuotaPolicy.assertCanSubmitDecision(decisionsTodayCount);
+    const [decisionsTodayCount, isSuggestedToday, incomingFromTarget] = await Promise.all([
+      this.matchDecisionRepo.countDecisionsInRange(
+        userId,
+        dayBounds.dayStart,
+        dayBounds.dayEnd,
+      ),
+      this.dailySuggestionRepo.hasSuggestionForDate(
+        userId,
+        targetUserId,
+        dayBounds.suggestionDate,
+      ),
+      this.matchDecisionRepo.findDecision(targetUserId, userId),
+    ]);
+    const hasIncomingInterest = incomingFromTarget?.decision === 'INTERESTED';
 
-    const isSuggestedToday = await this.dailySuggestionRepo.hasSuggestionForDate(
-      userId,
-      targetUserId,
-      dayBounds.suggestionDate,
-    );
-    if (!isSuggestedToday) {
+    if (!hasIncomingInterest) {
+      this.dailyQuotaPolicy.assertCanSubmitDecision(decisionsTodayCount);
+    }
+    if (!isSuggestedToday && !hasIncomingInterest) {
       throw new TargetNotInDailySuggestionsError();
     }
 
@@ -118,12 +127,14 @@ export class SubmitDecisionUseCase {
         throw new AlreadyDecidedError();
       }
 
-      const txDecisionsTodayCount = await ctx.decisions.countDecisionsInRange(
-        userId,
-        dayBounds.dayStart,
-        dayBounds.dayEnd,
-      );
-      this.dailyQuotaPolicy.assertCanSubmitDecision(txDecisionsTodayCount);
+      if (!hasIncomingInterest) {
+        const txDecisionsTodayCount = await ctx.decisions.countDecisionsInRange(
+          userId,
+          dayBounds.dayStart,
+          dayBounds.dayEnd,
+        );
+        this.dailyQuotaPolicy.assertCanSubmitDecision(txDecisionsTodayCount);
+      }
 
       await ctx.decisions.createDecision({
         id: decisionId,
@@ -180,6 +191,21 @@ export class SubmitDecisionUseCase {
     });
 
     if (!txResult.isMutualMatch) {
+      if (input.decision === 'INTERESTED') {
+        await this.eventBus.publish(
+          new InterestReceivedEvent(
+            {
+              fromUserId: userId,
+              toUserId: targetUserId,
+              mode: input.mode,
+              decidedAt: now,
+            },
+            undefined,
+            now,
+          ),
+        );
+      }
+
       return {
         decision: input.decision,
         isMutualMatch: false,

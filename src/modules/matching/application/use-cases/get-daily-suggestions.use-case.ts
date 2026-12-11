@@ -56,15 +56,19 @@ export class GetDailySuggestionsUseCase {
       dayBounds.suggestionDate,
     );
 
-    const [blockedUserIds, decidedTargetIds, decisionsTodayCount] = await Promise.all([
-      this.userBlockRepo.findBidirectionalBlockedUserIds(input.userId),
-      this.matchDecisionRepo.findDecidedTargetIds(input.userId),
-      this.matchDecisionRepo.countDecisionsInRange(
-        input.userId,
-        dayBounds.dayStart,
-        dayBounds.dayEnd,
-      ),
-    ]);
+    const [blockedUserIds, decidedTargetIds, decisionsTodayCount, incomingDecisions] =
+      await Promise.all([
+        this.userBlockRepo.findBidirectionalBlockedUserIds(input.userId),
+        this.matchDecisionRepo.findDecidedTargetIds(input.userId),
+        this.matchDecisionRepo.countDecisionsInRange(
+          input.userId,
+          dayBounds.dayStart,
+          dayBounds.dayEnd,
+        ),
+        this.matchDecisionRepo.findIncomingInterestedDecisions(input.userId),
+      ]);
+
+    const incomingUserIds = new Set(incomingDecisions.map((d) => d.fromUserId));
 
     const remainingSlots = this.dailyQuotaPolicy.computeRemainingSlots(suggestions.length);
     if (remainingSlots > 0) {
@@ -85,6 +89,7 @@ export class GetDailySuggestionsUseCase {
         candidates,
         locationFilter,
         nowUtc,
+        incomingUserIds,
       ).slice(0, remainingSlots);
 
       if (ranked.length > 0) {
@@ -112,6 +117,7 @@ export class GetDailySuggestionsUseCase {
       suggestions,
       blockedUserIds,
       decidedTargetIds,
+      incomingUserIds,
       locationFilter.locationMode === 'RADIUS' ? locationFilter : null,
       nowUtc,
     );
@@ -134,6 +140,7 @@ export class GetDailySuggestionsUseCase {
     suggestions: readonly DailySuggestionRecord[],
     blockedUserIds: readonly string[],
     decidedTargetIds: readonly string[],
+    incomingUserIds: ReadonlySet<string>,
     radiusFilter: ReturnType<typeof MatchCompatibilityPolicy.resolveLocationFilter> | null,
     nowUtc: Date,
   ): Promise<DailySuggestionItemOutput[]> {
@@ -169,14 +176,30 @@ export class GetDailySuggestionsUseCase {
         continue;
       }
 
+      const hasIncomingInterest = incomingUserIds.has(suggestion.suggestedUserId);
+      const reasonTags = hasIncomingInterest
+        ? [
+            'INCOMING_INTEREST',
+            ...suggestion.reasonTags.filter((tag) => tag !== 'INCOMING_INTEREST'),
+          ]
+        : [...suggestion.reasonTags];
+
       visibleItems.push({
         suggestionId: suggestion.id,
         rank: suggestion.rank,
-        reasonTags: [...suggestion.reasonTags],
+        reasonTags,
+        hasIncomingInterest,
         decided: decidedSet.has(suggestion.suggestedUserId),
         profile: PublicPartnerProfileMapper.toSummary(caller, partner, nowUtc),
       });
     }
+
+    visibleItems.sort((a, b) => {
+      if (a.hasIncomingInterest !== b.hasIncomingInterest) {
+        return a.hasIncomingInterest ? -1 : 1;
+      }
+      return a.rank - b.rank;
+    });
 
     return visibleItems;
   }

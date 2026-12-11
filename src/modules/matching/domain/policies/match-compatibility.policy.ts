@@ -263,6 +263,7 @@ export class MatchCompatibilityPolicy {
     candidates: readonly CandidateProfile[],
     filter: LocationFilterOptions,
     nowUtc: Date,
+    incomingInterestedUserIds?: ReadonlySet<string>,
   ): RankedCandidate[] {
     const callerValues = new Set(caller.values);
     const callerIntentions = new Set(caller.intentions);
@@ -274,6 +275,7 @@ export class MatchCompatibilityPolicy {
         continue;
       }
 
+      const hasIncomingInterest = incomingInterestedUserIds?.has(candidate.userId) ?? false;
       const sharedValuesCount = candidate.values.filter((v) => callerValues.has(v)).length;
       const sharedIntentionsCount = candidate.intentions.filter((i) =>
         callerIntentions.has(i),
@@ -285,6 +287,9 @@ export class MatchCompatibilityPolicy {
       const distanceKm = MatchCompatibilityPolicy.computeRoundedDistanceKm(caller, candidate);
 
       const reasonTags: string[] = [];
+      if (hasIncomingInterest) {
+        reasonTags.push('INCOMING_INTEREST');
+      }
       if (sharedValuesCount > 0) {
         reasonTags.push('SHARED_VALUES');
       }
@@ -299,7 +304,11 @@ export class MatchCompatibilityPolicy {
         reasonTags.push('SAME_COUNTRY');
       }
 
-      const score = sharedValuesCount * 3 + sharedIntentionsCount * 2 + (sameCity ? 2 : 0);
+      const score =
+        (hasIncomingInterest ? 1000 : 0) +
+        sharedValuesCount * 3 +
+        sharedIntentionsCount * 2 +
+        (sameCity ? 2 : 0);
 
       ranked.push({
         candidate,

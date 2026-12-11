@@ -44,6 +44,27 @@ export class PrismaMatchDecisionRepository implements IMatchDecisionRepository {
     return rows.map((r) => r.toUserId);
   }
 
+  async findIncomingInterestedDecisions(toUserId: string): Promise<MatchDecisionRecord[]> {
+    const rows = await this.prisma.matchDecision.findMany({
+      where: {
+        toUserId,
+        decision: 'INTERESTED',
+      },
+      orderBy: {
+        decidedAt: 'desc',
+      },
+    });
+
+    return rows.map((row) => ({
+      id: row.id,
+      fromUserId: row.fromUserId,
+      toUserId: row.toUserId,
+      decision: row.decision,
+      mode: row.mode,
+      decidedAt: row.decidedAt,
+    }));
+  }
+
   async countDecisionsInRange(
     fromUserId: string,
     startInclusive: Date,

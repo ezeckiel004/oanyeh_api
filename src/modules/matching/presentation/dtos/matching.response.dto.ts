@@ -74,11 +74,36 @@ export class DailySuggestionItemDto {
   @ApiProperty({ type: [String] })
   reasonTags!: string[];
 
+  @ApiProperty({ example: false })
+  hasIncomingInterest!: boolean;
+
   @ApiProperty()
   decided!: boolean;
 
   @ApiProperty({ type: PublicPartnerProfileSummaryDto })
   profile!: PublicPartnerProfileSummaryDto;
+}
+
+export class IncomingInterestItemViewDto {
+  @ApiProperty({ format: 'uuid' })
+  fromUserId!: string;
+
+  @ApiProperty({ enum: MATCH_MODES })
+  mode!: MatchMode;
+
+  @ApiProperty({ format: 'date-time' })
+  decidedAt!: string;
+
+  @ApiProperty({ type: PublicPartnerProfileSummaryDto })
+  profile!: PublicPartnerProfileSummaryDto;
+}
+
+export class IncomingInterestListResponseDto {
+  @ApiProperty({ type: [IncomingInterestItemViewDto] })
+  items!: IncomingInterestItemViewDto[];
+
+  @ApiProperty()
+  total!: number;
 }
 
 export class DailySuggestionsResponseDto {
