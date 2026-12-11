@@ -62,7 +62,6 @@ export class FcmPushSenderAdapter implements IPushSenderPort {
             priority: 'high',
             notification: {
               channelId: 'oanyeh_general',
-              clickAction: 'FLUTTER_NOTIFICATION_CLICK',
             },
           },
           apns: {
