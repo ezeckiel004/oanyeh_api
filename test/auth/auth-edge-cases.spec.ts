@@ -16,6 +16,7 @@ import {
   OtpAttemptsExceededError,
   OtpResendRateLimitError,
 } from '../../src/modules/auth/domain/errors/auth.errors';
+import { OtpPolicy } from '../../src/modules/auth/domain/policies/otp.policy';
 import {
   AuthTransactionContext,
   IAuthUnitOfWork,
@@ -221,7 +222,7 @@ describe('Auth Edge Cases & Branch Coverage', () => {
     ).rejects.toThrow(ValidationDomainError);
 
     userRepo.findByEmail.mockResolvedValueOnce(makeUser('PENDING_VERIFICATION'));
-    verifRepo.countRecentSince.mockResolvedValueOnce(5);
+    verifRepo.countRecentSince.mockResolvedValueOnce(OtpPolicy.MAX_RESENDS_IN_WINDOW);
     await expect(resend.execute({ email: 'sarah@exemple.fr', channel: 'EMAIL' })).rejects.toThrow(
       OtpResendRateLimitError,
     );

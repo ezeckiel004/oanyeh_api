@@ -2,7 +2,7 @@ export class OtpPolicy {
   static readonly TTL_MINUTES = 15;
   static readonly MAX_ATTEMPTS = 5;
   static readonly RESEND_WINDOW_MINUTES = 15;
-  static readonly MAX_RESENDS_IN_WINDOW = 5;
+  static readonly MAX_RESENDS_IN_WINDOW = 20;
 
   static computeExpiresAt(now: Date): Date {
     return new Date(now.getTime() + OtpPolicy.TTL_MINUTES * 60 * 1000);
