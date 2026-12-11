@@ -6,10 +6,12 @@ describe('cors.config', () => {
       expect(isCorsOriginAllowed(undefined, 'https://app.oanyeh.com')).toBe(true);
     });
 
-    it('allows Flutter Web loopback origins on dynamic ports', () => {
+    it('allows Flutter Web loopback and private LAN origins on dynamic ports', () => {
       expect(isCorsOriginAllowed('http://localhost:54321', 'http://localhost:3000')).toBe(true);
       expect(isCorsOriginAllowed('http://127.0.0.1:61234', 'http://localhost:3000')).toBe(true);
       expect(isCorsOriginAllowed('http://[::1]:8080', 'http://localhost:3000')).toBe(true);
+      expect(isCorsOriginAllowed('http://0.0.0.0:8080', 'http://localhost:3000')).toBe(true);
+      expect(isCorsOriginAllowed('http://192.168.1.42:8080', 'http://localhost:3000')).toBe(true);
     });
 
     it('allows explicitly configured origins', () => {
@@ -28,14 +30,13 @@ describe('cors.config', () => {
   });
 
   describe('createCorsOptions', () => {
-    it('wires origin callback, allowedHeaders, exposedHeaders and 204 preflight status', () => {
+    it('wires origin callback, reflected allowedHeaders, maxAge, exposedHeaders and 204 status', () => {
       const options = createCorsOptions('https://app.oanyeh.com');
 
       expect(options.credentials).toBe(true);
       expect(options.optionsSuccessStatus).toBe(204);
-      expect(options.allowedHeaders).toEqual(
-        expect.arrayContaining(['Content-Type', 'Authorization', 'X-Request-Id']),
-      );
+      expect(options.allowedHeaders).toBeUndefined();
+      expect(options.maxAge).toBe(86400);
       expect(options.exposedHeaders).toEqual(expect.arrayContaining(['X-Request-Id']));
 
       const originFn = options.origin as (
