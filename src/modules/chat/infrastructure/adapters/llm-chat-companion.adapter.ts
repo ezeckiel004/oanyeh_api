@@ -1,4 +1,5 @@
 import { LlmJsonClient } from '../../../../shared/infrastructure/ai/llm-json.client';
+import { PiiRedactingLogger } from '../../../../shared/infrastructure/logging/pii-redacting.logger';
 import {
   GenerateChatCompanionMessageInput,
   IAiChatCompanionPort,
@@ -15,10 +16,23 @@ const FORBIDDEN_VERDICT_TERMS = [
 ];
 
 export class LlmChatCompanionAdapter implements IAiChatCompanionPort {
-  constructor(private readonly llmClient: LlmJsonClient) {}
+  constructor(
+    private readonly llmClient: LlmJsonClient,
+    private readonly logger?: PiiRedactingLogger,
+  ) {}
 
   async generateReply(input: GenerateChatCompanionMessageInput): Promise<string> {
     if (!input.context.bothConsentedToAi || !this.llmClient.isConfigured) {
+      this.logger?.warn(
+        {
+          event: 'chat.ai_companion_fallback',
+          reason: 'consent_or_unconfigured',
+          promptKind: input.promptKind,
+          bothConsentedToAi: input.context.bothConsentedToAi,
+          isConfigured: this.llmClient.isConfigured,
+        },
+        LlmChatCompanionAdapter.name,
+      );
       return buildHeuristicReply(input);
     }
 
@@ -33,16 +47,41 @@ export class LlmChatCompanionAdapter implements IAiChatCompanionPort {
 
       const cleaned = reply.replace(/^["«]+|["»]+$/g, '').trim().slice(0, 600);
       if (cleaned.length < 10) {
+        this.logger?.warn(
+          {
+            event: 'chat.ai_companion_fallback',
+            reason: 'short_or_filtered',
+            promptKind: input.promptKind,
+          },
+          LlmChatCompanionAdapter.name,
+        );
         return buildHeuristicReply(input);
       }
 
       const lower = cleaned.toLowerCase();
       if (FORBIDDEN_VERDICT_TERMS.some((term) => lower.includes(term))) {
+        this.logger?.warn(
+          {
+            event: 'chat.ai_companion_fallback',
+            reason: 'short_or_filtered',
+            promptKind: input.promptKind,
+          },
+          LlmChatCompanionAdapter.name,
+        );
         return buildHeuristicReply(input);
       }
 
       return cleaned;
-    } catch {
+    } catch (error: unknown) {
+      this.logger?.warn(
+        {
+          event: 'chat.ai_companion_fallback',
+          reason: 'provider_error',
+          promptKind: input.promptKind,
+          errorMessage: error instanceof Error ? error.message.slice(0, 300) : 'Unknown error',
+        },
+        LlmChatCompanionAdapter.name,
+      );
       return buildHeuristicReply(input);
     }
   }

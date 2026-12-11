@@ -94,7 +94,14 @@ export async function postAiJson(
   });
 
   if (!response.ok) {
-    throw new Error(`${providerLabel} a retourné le statut HTTP ${response.status}.`);
+    const rawError =
+      typeof response.text === 'function' ? await response.text().catch(() => '') : '';
+    const snippet = rawError.replace(/\s+/g, ' ').trim().slice(0, 300);
+    throw new Error(
+      snippet.length > 0
+        ? `${providerLabel} a retourné le statut HTTP ${response.status}: ${snippet}`
+        : `${providerLabel} a retourné le statut HTTP ${response.status}.`,
+    );
   }
 
   return (await response.json()) as Record<string, unknown>;

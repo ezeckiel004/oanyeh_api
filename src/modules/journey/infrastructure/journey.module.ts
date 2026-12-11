@@ -56,8 +56,9 @@ import { MatchCreatedListener } from './processors/match-created.listener';
     },
     {
       provide: AI_TIER_QUESTION_GENERATOR,
-      inject: [LlmJsonClient],
-      useFactory: (llmClient: LlmJsonClient) => new LlmTierQuestionGeneratorAdapter(llmClient),
+      inject: [LlmJsonClient, PiiRedactingLogger],
+      useFactory: (llmClient: LlmJsonClient, logger: PiiRedactingLogger) =>
+        new LlmTierQuestionGeneratorAdapter(llmClient, logger),
     },
     {
       provide: GenerateAdaptiveTierQuestionsUseCase,

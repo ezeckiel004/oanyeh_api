@@ -55,7 +55,7 @@ export class LlmJsonClient {
       case 'gemini':
         return this.callGemini(
           apiKey,
-          configuredModel || 'gemini-2.5-flash',
+          configuredModel || 'gemini-3.5-flash-lite',
           options,
           expectJson,
           timeoutMs,
@@ -114,9 +114,16 @@ export class LlmJsonClient {
     );
 
     const candidates = data.candidates as
-      | Array<{ content?: { parts?: Array<{ text?: string }> } }>
+      | Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>
       | undefined;
-    const text = candidates?.[0]?.content?.parts?.[0]?.text;
+    const parts = candidates?.[0]?.content?.parts ?? [];
+    const textParts = parts
+      .filter((part) => part.thought !== true && typeof part.text === 'string')
+      .map((part) => part.text as string);
+    const text =
+      textParts.length > 0
+        ? textParts.join('')
+        : parts.find((part) => typeof part.text === 'string')?.text;
     if (typeof text !== 'string' || text.trim().length === 0) {
       throw new Error('Réponse vide retournée par Gemini.');
     }
@@ -209,7 +216,14 @@ async function postJson(
   });
 
   if (!response.ok) {
-    throw new Error(`${providerLabel} a retourné le statut HTTP ${response.status}.`);
+    const rawError =
+      typeof response.text === 'function' ? await response.text().catch(() => '') : '';
+    const snippet = rawError.replace(/\s+/g, ' ').trim().slice(0, 300);
+    throw new Error(
+      snippet.length > 0
+        ? `${providerLabel} a retourné le statut HTTP ${response.status}: ${snippet}`
+        : `${providerLabel} a retourné le statut HTTP ${response.status}.`,
+    );
   }
 
   return (await response.json()) as Record<string, unknown>;

@@ -1,4 +1,5 @@
 import { LlmJsonClient } from '../../../../shared/infrastructure/ai/llm-json.client';
+import { PiiRedactingLogger } from '../../../../shared/infrastructure/logging/pii-redacting.logger';
 import {
   GeneratedQuestionOptionSpec,
   GeneratedTierQuestionSpec,
@@ -64,13 +65,26 @@ const FORBIDDEN_TERMS = [
 ];
 
 export class LlmTierQuestionGeneratorAdapter implements IAiTierQuestionGeneratorPort {
-  constructor(private readonly llmClient: LlmJsonClient) {}
+  constructor(
+    private readonly llmClient: LlmJsonClient,
+    private readonly logger?: PiiRedactingLogger,
+  ) {}
 
   async generateQuestionsForTier(
     input: AdaptiveTierGenerationInput,
     allowExternalAi: boolean,
   ): Promise<GeneratedTierBatchResult> {
     if (!allowExternalAi || !this.llmClient.isConfigured) {
+      this.logger?.warn(
+        {
+          event: 'journey.ai_questions_fallback',
+          reason: 'consent_or_unconfigured',
+          tierNumber: input.targetTierNumber,
+          allowExternalAi,
+          isConfigured: this.llmClient.isConfigured,
+        },
+        LlmTierQuestionGeneratorAdapter.name,
+      );
       return {
         questions: FallbackTierQuestionBank.selectQuestions({
           targetTierNumber: input.targetTierNumber,
@@ -100,6 +114,14 @@ export class LlmTierQuestionGeneratorAdapter implements IAiTierQuestionGenerator
       );
 
       if (sanitized.length === 0) {
+        this.logger?.warn(
+          {
+            event: 'journey.ai_questions_fallback',
+            reason: 'empty_sanitized',
+            tierNumber: input.targetTierNumber,
+          },
+          LlmTierQuestionGeneratorAdapter.name,
+        );
         return {
           questions: FallbackTierQuestionBank.selectQuestions({
             targetTierNumber: input.targetTierNumber,
@@ -132,7 +154,16 @@ export class LlmTierQuestionGeneratorAdapter implements IAiTierQuestionGenerator
         questions: sanitized,
         usedAi: true,
       };
-    } catch {
+    } catch (error: unknown) {
+      this.logger?.warn(
+        {
+          event: 'journey.ai_questions_fallback',
+          reason: 'provider_error',
+          tierNumber: input.targetTierNumber,
+          errorMessage: error instanceof Error ? error.message.slice(0, 300) : 'Unknown error',
+        },
+        LlmTierQuestionGeneratorAdapter.name,
+      );
       return {
         questions: FallbackTierQuestionBank.selectQuestions({
           targetTierNumber: input.targetTierNumber,

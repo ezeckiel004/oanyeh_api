@@ -22,7 +22,9 @@ export class GeminiSummaryAdapter implements IAiSummaryPort {
 
   constructor(private readonly options: GeminiAdapterOptions) {
     this.model =
-      options.model && options.model.trim().length > 0 ? options.model.trim() : 'gemini-2.5-flash';
+      options.model && options.model.trim().length > 0
+        ? options.model.trim()
+        : 'gemini-3.5-flash-lite';
     this.baseUrl = options.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta';
   }
 
@@ -54,9 +56,17 @@ export class GeminiSummaryAdapter implements IAiSummaryPort {
     );
 
     const candidates = data.candidates as
-      Array<{ content?: { parts?: Array<{ text?: string }> } }> | undefined;
-    const text = candidates?.[0]?.content?.parts?.[0]?.text;
-    if (typeof text !== 'string') {
+      | Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>
+      | undefined;
+    const parts = candidates?.[0]?.content?.parts ?? [];
+    const textParts = parts
+      .filter((part) => part.thought !== true && typeof part.text === 'string')
+      .map((part) => part.text as string);
+    const text =
+      textParts.length > 0
+        ? textParts.join('')
+        : parts.find((part) => typeof part.text === 'string')?.text;
+    if (typeof text !== 'string' || text.trim().length === 0) {
       throw new Error('Contenu absent dans la réponse Gemini.');
     }
 

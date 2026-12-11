@@ -20,6 +20,7 @@ const INVALID_TOKEN_CODES = new Set<string>([
 @Injectable()
 export class FcmPushSenderAdapter implements IPushSenderPort {
   private messaging: Messaging | null | undefined;
+  private loggedNotConfigured = false;
 
   constructor(
     private readonly configService: ConfigService<EnvConfig, true>,
@@ -74,6 +75,23 @@ export class FcmPushSenderAdapter implements IPushSenderPort {
         });
 
         sentCount += response.successCount;
+        if (response.failureCount > 0) {
+          const errorCodes = Array.from(
+            new Set(
+              response.responses
+                .filter((item) => !item.success)
+                .map((item) => item.error?.code ?? 'unknown'),
+            ),
+          );
+          this.logger.warn(
+            {
+              event: 'notifications.fcm_partial_failure',
+              failureCount: response.failureCount,
+              errorCodes,
+            },
+            FcmPushSenderAdapter.name,
+          );
+        }
         response.responses.forEach((item, index) => {
           if (!item.success && item.error?.code && INVALID_TOKEN_CODES.has(item.error.code)) {
             invalidTokens.push(batch[index]);
@@ -101,6 +119,13 @@ export class FcmPushSenderAdapter implements IPushSenderPort {
 
     const serviceAccount = this.resolveCredential();
     if (!serviceAccount) {
+      if (!this.loggedNotConfigured) {
+        this.loggedNotConfigured = true;
+        this.logger.warn(
+          { event: 'notifications.fcm_not_configured' },
+          FcmPushSenderAdapter.name,
+        );
+      }
       this.messaging = null;
       return null;
     }

@@ -6,6 +6,7 @@ import {
 } from '../../../shared/domain/ports/domain-event-bus.port';
 import { ID_GENERATOR, IIdGenerator } from '../../../shared/domain/ports/id-generator.port';
 import { LlmJsonClient } from '../../../shared/infrastructure/ai/llm-json.client';
+import { PiiRedactingLogger } from '../../../shared/infrastructure/logging/pii-redacting.logger';
 import { PrismaService } from '../../../shared/infrastructure/prisma/prisma.service';
 import { RedisService } from '../../../shared/infrastructure/redis/redis.service';
 import { AuthorizeConversationJoinUseCase } from '../application/use-cases/authorize-conversation-join.use-case';
@@ -96,8 +97,9 @@ import { ChatDomainEventListener } from './processors/chat-domain-event.listener
     },
     {
       provide: AI_CHAT_COMPANION_PORT,
-      inject: [LlmJsonClient],
-      useFactory: (llmClient: LlmJsonClient) => new LlmChatCompanionAdapter(llmClient),
+      inject: [LlmJsonClient, PiiRedactingLogger],
+      useFactory: (llmClient: LlmJsonClient, logger: PiiRedactingLogger) =>
+        new LlmChatCompanionAdapter(llmClient, logger),
     },
     {
       provide: CHAT_RATE_LIMITER,
