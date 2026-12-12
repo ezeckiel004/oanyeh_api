@@ -24,6 +24,7 @@ import { AuthenticatedUser } from '../../../../shared/infrastructure/auth/jwt-pa
 import { GetDailySuggestionsUseCase } from '../../application/use-cases/get-daily-suggestions.use-case';
 import { ListIncomingInterestsUseCase } from '../../application/use-cases/list-incoming-interests.use-case';
 import { ListMatchesUseCase } from '../../application/use-cases/list-matches.use-case';
+import { SearchProfilesUseCase } from '../../application/use-cases/search-profiles.use-case';
 import { SubmitDecisionUseCase } from '../../application/use-cases/submit-decision.use-case';
 import { UnmatchUseCase } from '../../application/use-cases/unmatch.use-case';
 import { GetDailySuggestionsQueryDto } from '../dtos/get-daily-suggestions.query.dto';
@@ -31,9 +32,11 @@ import {
   DailySuggestionsResponseDto,
   IncomingInterestListResponseDto,
   MatchListResponseDto,
+  SearchProfilesResponseDto,
   SubmitDecisionResponseDto,
 } from '../dtos/matching.response.dto';
 import { PaginationQueryDto } from '../dtos/pagination.query.dto';
+import { SearchProfilesQueryDto } from '../dtos/search-profiles.query.dto';
 import { SubmitDecisionRequestDto } from '../dtos/submit-decision.request.dto';
 
 const uuidParamPipe = new ParseUUIDPipe({
@@ -50,6 +53,7 @@ export class MatchingController {
     private readonly getDailySuggestionsUseCase: GetDailySuggestionsUseCase,
     private readonly submitDecisionUseCase: SubmitDecisionUseCase,
     private readonly listIncomingInterestsUseCase: ListIncomingInterestsUseCase,
+    private readonly searchProfilesUseCase: SearchProfilesUseCase,
     private readonly listMatchesUseCase: ListMatchesUseCase,
     private readonly unmatchUseCase: UnmatchUseCase,
   ) {}
@@ -99,6 +103,29 @@ export class MatchingController {
       targetUserId: body.targetUserId,
       decision: body.decision,
       mode: body.mode,
+      fromSearch: body.fromSearch,
+    });
+  }
+
+  @Get('search')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'matching_searchProfiles',
+    summary: 'Recherche des profils découvrables par pseudo (displayName)',
+  })
+  @ApiOkResponse({ type: SearchProfilesResponseDto })
+  async searchProfiles(
+    @CurrentUser() user: AuthenticatedUser | undefined,
+    @Query() query: SearchProfilesQueryDto,
+  ): Promise<SearchProfilesResponseDto> {
+    if (!user) {
+      throw new UnauthorizedDomainError('UNAUTHORIZED', 'Authentification requise.');
+    }
+
+    return this.searchProfilesUseCase.execute({
+      userId: user.userId,
+      query: query.q,
+      limit: query.limit,
     });
   }
 

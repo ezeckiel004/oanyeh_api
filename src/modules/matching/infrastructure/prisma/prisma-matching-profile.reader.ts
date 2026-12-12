@@ -1,7 +1,10 @@
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../shared/infrastructure/prisma/prisma.service';
 import { CandidateProfile } from '../../domain/entities/matching-types';
-import { IMatchingProfileReader } from '../../domain/ports/matching-profile-reader.port';
+import {
+  DiscoverableCandidateFilter,
+  IMatchingProfileReader,
+} from '../../domain/ports/matching-profile-reader.port';
 
 type PrismaClientLike = PrismaService | Prisma.TransactionClient;
 
@@ -79,10 +82,49 @@ export class PrismaMatchingProfileReader implements IMatchingProfileReader {
     return result;
   }
 
-  async findDiscoverableCandidates(excludeUserIds: readonly string[]): Promise<CandidateProfile[]> {
+  async findDiscoverableCandidates(
+    excludeUserIds: readonly string[],
+    filter?: DiscoverableCandidateFilter,
+  ): Promise<CandidateProfile[]> {
     const profiles = await this.prisma.userProfile.findMany({
       where: {
         isDiscoverable: true,
+        userId: excludeUserIds.length > 0 ? { notIn: [...excludeUserIds] } : undefined,
+        countryCode: filter?.countryCode ? filter.countryCode.toUpperCase() : undefined,
+        relationshipMode:
+          filter?.relationshipModes && filter.relationshipModes.length > 0
+            ? { in: [...filter.relationshipModes] as CandidateProfile['relationshipMode'][] }
+            : undefined,
+        user: {
+          status: 'ACTIVE',
+        },
+      },
+      include: {
+        user: {
+          select: {
+            birthDate: true,
+            status: true,
+          },
+        },
+      },
+      take: filter?.take,
+    });
+
+    return profiles.map((p) => this.toDomain(p));
+  }
+
+  async searchDiscoverableByDisplayName(
+    query: string,
+    excludeUserIds: readonly string[],
+    limit: number,
+  ): Promise<CandidateProfile[]> {
+    const profiles = await this.prisma.userProfile.findMany({
+      where: {
+        isDiscoverable: true,
+        displayName: {
+          contains: query,
+          mode: 'insensitive',
+        },
         userId: excludeUserIds.length > 0 ? { notIn: [...excludeUserIds] } : undefined,
         user: {
           status: 'ACTIVE',
@@ -96,6 +138,10 @@ export class PrismaMatchingProfileReader implements IMatchingProfileReader {
           },
         },
       },
+      orderBy: {
+        displayName: 'asc',
+      },
+      take: limit,
     });
 
     return profiles.map((p) => this.toDomain(p));

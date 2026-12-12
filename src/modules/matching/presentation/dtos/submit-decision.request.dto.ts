@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsUUID } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsBoolean, IsIn, IsOptional, IsUUID } from 'class-validator';
 import {
   DECISION_TYPES,
   DecisionType,
@@ -19,4 +19,9 @@ export class SubmitDecisionRequestDto {
   @ApiProperty({ enum: MATCH_MODES })
   @IsIn(MATCH_MODES, { message: 'Le mode de rencontre doit être DATING ou FRIENDSHIP.' })
   mode!: MatchMode;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  fromSearch?: boolean;
 }

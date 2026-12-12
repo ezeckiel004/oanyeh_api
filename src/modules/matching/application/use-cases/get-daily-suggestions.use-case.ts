@@ -83,7 +83,19 @@ export class GetDailySuggestionsUseCase {
         ]),
       );
 
-      const candidates = await this.profileReader.findDiscoverableCandidates(excludeUserIds);
+      // R3 invariant: SQL pre-filtering NEVER filters on faithPreference.
+      const relationshipModes =
+        caller.relationshipMode === 'DATING'
+          ? ['DATING', 'BOTH']
+          : caller.relationshipMode === 'FRIENDSHIP'
+            ? ['FRIENDSHIP', 'BOTH']
+            : undefined;
+      const candidates = await this.profileReader.findDiscoverableCandidates(excludeUserIds, {
+        countryCode:
+          locationFilter.locationMode === 'COUNTRY' ? caller.countryCode : undefined,
+        relationshipModes,
+        take: 200,
+      });
       const ranked = MatchCompatibilityPolicy.rankAndTagCandidates(
         caller,
         candidates,

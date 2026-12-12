@@ -229,7 +229,7 @@ describe('Journey Module HTTP Integration (/api/v1/journeys*)', () => {
     expect(detailRes.body.tiers).toHaveLength(30);
     expect(detailRes.body.tiers[0].tierNumber).toBe(1);
     expect(detailRes.body.tiers[0].status).toBe('IN_PROGRESS');
-    expect(detailRes.body.tiers[0].questionsCount).toBe(10);
+    expect(detailRes.body.tiers[0].questionsCount).toBe(5);
     for (let idx = 1; idx < 30; idx += 1) {
       expect(detailRes.body.tiers[idx].tierNumber).toBe(idx + 1);
       expect(detailRes.body.tiers[idx].status).toBe('LOCKED');
@@ -243,8 +243,8 @@ describe('Journey Module HTTP Integration (/api/v1/journeys*)', () => {
 
     expect(tier1Res.body.tierNumber).toBe(1);
     expect(tier1Res.body.status).toBe('IN_PROGRESS');
-    expect(tier1Res.body.totalQuestions).toBe(10);
-    expect(tier1Res.body.questions).toHaveLength(10);
+    expect(tier1Res.body.totalQuestions).toBe(5);
+    expect(tier1Res.body.questions).toHaveLength(5);
     expect(tier1Res.body.questions[0].promptText).toContain('[FOI]');
   });
 
@@ -416,8 +416,8 @@ describe('Journey Module HTTP Integration (/api/v1/journeys*)', () => {
 
     expect(tierRes.body.isRevealed).toBe(true);
     expect(tierRes.body.summaryAvailable).toBe(true);
-    expect(tierRes.body.myAnsweredCount).toBe(10);
-    expect(tierRes.body.partnerAnsweredCount).toBe(10);
+    expect(tierRes.body.myAnsweredCount).toBe(5);
+    expect(tierRes.body.partnerAnsweredCount).toBe(5);
     expect(tierRes.body.questions[0].partnerHasAnswered).toBe(true);
     expect(tierRes.body.questions[0].myAnswer.textResponse).toBe(SARAH_OWN_TEXT);
     expect(tierRes.body.questions[0].myAnswer.selectedOptionKey).toBe('OPTION_1');

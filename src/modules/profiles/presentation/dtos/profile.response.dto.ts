@@ -85,6 +85,11 @@ export class MyProfileResponseDto {
   updatedAt!: string;
 }
 
+export class UploadAvatarResponseDto {
+  @ApiProperty({ example: '/api/v1/profile/avatar/11111111-1111-4111-8111-111111111111?v=1734000000' })
+  avatarUrl!: string;
+}
+
 export class UserConsentViewDto {
   @ApiProperty({ enum: CONSENT_TYPES })
   consentType!: ConsentType;

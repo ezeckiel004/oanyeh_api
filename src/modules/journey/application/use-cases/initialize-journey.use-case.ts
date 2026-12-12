@@ -15,10 +15,10 @@ import {
   InitializeJourneyTierInput,
 } from '../../domain/ports/journey-unit-of-work.port';
 import {
-  DEFAULT_QUESTIONS_PER_TIER,
   MIN_TIER_NUMBER,
   TOTAL_TIERS,
   normalizeUuid,
+  questionsCountForTier,
 } from '../../domain/value-objects/tier-number.vo';
 import { InitializeJourneyInput } from '../dtos/journey.dtos';
 
@@ -50,17 +50,15 @@ export class InitializeJourneyUseCase {
       throw new MatchNotActiveForJourneyError();
     }
 
+    const tierOneCount = questionsCountForTier(MIN_TIER_NUMBER);
     const [participantStates, questionsByTier] = await Promise.all([
       this.profileReader.findParticipantStates([match.userLowId, match.userHighId]),
-      this.questionRepo.findPublishedQuestionsForTiers(
-        INITIAL_SEEDED_TIERS,
-        DEFAULT_QUESTIONS_PER_TIER,
-      ),
+      this.questionRepo.findPublishedQuestionsForTiers(INITIAL_SEEDED_TIERS, tierOneCount),
     ]);
 
     TierAccessPolicy.assertSufficientPublishedQuestions(
       questionsByTier,
-      DEFAULT_QUESTIONS_PER_TIER,
+      tierOneCount,
       INITIAL_SEEDED_TIERS,
     );
 
@@ -72,9 +70,10 @@ export class InitializeJourneyUseCase {
     const tierPlan = TierAccessPolicy.buildInitialTiersPlan(now);
 
     const tiers: InitializeJourneyTierInput[] = tierPlan.map((spec) => {
+      const targetQuestionsCount = questionsCountForTier(spec.tierNumber);
       const selectedQuestions =
         spec.tierNumber === MIN_TIER_NUMBER
-          ? (questionsByTier.get(spec.tierNumber) ?? []).slice(0, DEFAULT_QUESTIONS_PER_TIER)
+          ? (questionsByTier.get(spec.tierNumber) ?? []).slice(0, targetQuestionsCount)
           : [];
 
       return {
@@ -82,7 +81,7 @@ export class InitializeJourneyUseCase {
         tierNumber: spec.tierNumber,
         status: spec.status,
         questionsCount:
-          selectedQuestions.length > 0 ? selectedQuestions.length : DEFAULT_QUESTIONS_PER_TIER,
+          selectedQuestions.length > 0 ? selectedQuestions.length : targetQuestionsCount,
         unlockedAt: spec.unlockedAt,
         questions: selectedQuestions.map((question, index) => ({
           id: this.idGenerator.nextUuid(),

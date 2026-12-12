@@ -1,21 +1,55 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Put } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Res,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiConsumes,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { Response } from 'express';
 import { UnauthorizedDomainError } from '../../../../shared/domain/domain-error';
 import { CurrentUser } from '../../../../shared/infrastructure/auth/current-user.decorator';
 import { AuthenticatedUser } from '../../../../shared/infrastructure/auth/jwt-payload.type';
+import { DeleteMyAvatarUseCase } from '../../application/use-cases/delete-my-avatar.use-case';
 import { GetMyProfileUseCase } from '../../application/use-cases/get-my-profile.use-case';
 import { GetReferenceDataUseCase } from '../../application/use-cases/get-reference-data.use-case';
+import { GetUserAvatarUseCase } from '../../application/use-cases/get-user-avatar.use-case';
 import { ListConsentsUseCase } from '../../application/use-cases/list-consents.use-case';
 import { RecordConsentUseCase } from '../../application/use-cases/record-consent.use-case';
+import { UploadMyAvatarUseCase } from '../../application/use-cases/upload-my-avatar.use-case';
 import { UpsertMyProfileUseCase } from '../../application/use-cases/upsert-my-profile.use-case';
 import {
   ConsentListResponseDto,
   MyProfileResponseDto,
   ProfileReferenceDataResponseDto,
+  UploadAvatarResponseDto,
   UserConsentViewDto,
 } from '../dtos/profile.response.dto';
 import { RecordConsentRequestDto } from '../dtos/record-consent.request.dto';
 import { UpsertProfileRequestDto } from '../dtos/upsert-profile.request.dto';
+
+const avatarTargetUuidPipe = new ParseUUIDPipe({
+  version: '4',
+  exceptionFactory: () =>
+    new BadRequestException(["L'identifiant de l'utilisateur ciblé doit être un UUID valide."]),
+});
 
 @ApiTags('Profile')
 @ApiBearerAuth('bearerAuth')
@@ -27,6 +61,9 @@ export class ProfilesController {
     private readonly upsertMyProfileUseCase: UpsertMyProfileUseCase,
     private readonly listConsentsUseCase: ListConsentsUseCase,
     private readonly recordConsentUseCase: RecordConsentUseCase,
+    private readonly uploadMyAvatarUseCase: UploadMyAvatarUseCase,
+    private readonly deleteMyAvatarUseCase: DeleteMyAvatarUseCase,
+    private readonly getUserAvatarUseCase: GetUserAvatarUseCase,
   ) {}
 
   @Get('reference-data')
@@ -90,6 +127,70 @@ export class ProfilesController {
       ageRangeMax: body.ageRangeMax ?? 99,
       isDiscoverable: body.isDiscoverable ?? true,
     });
+  }
+
+  @Post('avatar')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    operationId: 'profile_uploadAvatar',
+    summary: "Téléverse la photo de profil et génère les variantes floutées côté serveur (OANYEH)",
+  })
+  @ApiOkResponse({ type: UploadAvatarResponseDto })
+  async uploadAvatar(
+    @CurrentUser() user: AuthenticatedUser | undefined,
+    @UploadedFile() file: { buffer?: Buffer } | undefined,
+  ): Promise<UploadAvatarResponseDto> {
+    if (!user) {
+      throw new UnauthorizedDomainError('UNAUTHORIZED', 'Authentification requise.');
+    }
+    return this.uploadMyAvatarUseCase.execute({
+      userId: user.userId,
+      rawBuffer: file?.buffer ?? Buffer.alloc(0),
+    });
+  }
+
+  @Delete('avatar')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    operationId: 'profile_deleteAvatar',
+    summary: "Supprime la photo de profil de l'utilisateur connecté",
+  })
+  @ApiNoContentResponse({ description: 'Photo supprimée' })
+  async deleteAvatar(@CurrentUser() user: AuthenticatedUser | undefined): Promise<void> {
+    if (!user) {
+      throw new UnauthorizedDomainError('UNAUTHORIZED', 'Authentification requise.');
+    }
+    await this.deleteMyAvatarUseCase.execute(user.userId);
+  }
+
+  @Get('avatar/:targetUserId')
+  @ApiOperation({
+    operationId: 'profile_getUserAvatar',
+    summary:
+      "Retourne la photo d'un utilisateur avec floutage progressif calculé côté serveur selon le palier",
+  })
+  async getUserAvatar(
+    @CurrentUser() user: AuthenticatedUser | undefined,
+    @Param('targetUserId', avatarTargetUuidPipe) targetUserId: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    if (!user) {
+      throw new UnauthorizedDomainError('UNAUTHORIZED', 'Authentification requise.');
+    }
+    const avatar = await this.getUserAvatarUseCase.execute({
+      viewerUserId: user.userId,
+      targetUserId,
+    });
+    res.setHeader('Content-Type', avatar.mimeType);
+    res.setHeader('Cache-Control', 'private, max-age=600');
+    res.setHeader('X-Oanyeh-Avatar-Clarity', avatar.clarity);
+    res.status(HttpStatus.OK).send(avatar.data);
   }
 
   @Get('consents')

@@ -4,10 +4,10 @@ import { IAiTierQuestionGeneratorPort } from '../../domain/ports/ai-tier-questio
 import { IJourneyQuestionRepository } from '../../domain/ports/journey-question.repository.port';
 import { IJourneyRepository } from '../../domain/ports/journey.repository.port';
 import {
-  DEFAULT_QUESTIONS_PER_TIER,
   MAX_TIER_NUMBER,
   MIN_TIER_NUMBER,
   normalizeUuid,
+  questionsCountForTier,
 } from '../../domain/value-objects/tier-number.vo';
 
 export interface GenerateAdaptiveTierQuestionsInput {
@@ -44,7 +44,8 @@ export class GenerateAdaptiveTierQuestionsUseCase {
       return { generated: false, usedAi: false, questionsCount: 0 };
     }
 
-    if (context.targetTier.existingQuestionsCount >= DEFAULT_QUESTIONS_PER_TIER) {
+    const targetQuestionsCount = questionsCountForTier(tierNumber);
+    if (context.targetTier.existingQuestionsCount >= targetQuestionsCount) {
       return {
         generated: false,
         usedAi: false,
@@ -62,7 +63,7 @@ export class GenerateAdaptiveTierQuestionsUseCase {
         chapter,
         previousTiers: context.previousTiers,
         existingPromptTexts: context.existingPromptTexts,
-        questionsCount: DEFAULT_QUESTIONS_PER_TIER,
+        questionsCount: targetQuestionsCount,
       },
       context.bothConsentedToAi,
     );

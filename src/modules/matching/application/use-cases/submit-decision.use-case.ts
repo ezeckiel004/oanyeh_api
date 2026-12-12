@@ -90,7 +90,7 @@ export class SubmitDecisionUseCase {
     if (!hasIncomingInterest) {
       this.dailyQuotaPolicy.assertCanSubmitDecision(decisionsTodayCount);
     }
-    if (!isSuggestedToday && !hasIncomingInterest) {
+    if (!isSuggestedToday && !hasIncomingInterest && !input.fromSearch) {
       throw new TargetNotInDailySuggestionsError();
     }
 

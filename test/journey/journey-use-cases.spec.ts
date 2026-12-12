@@ -280,11 +280,9 @@ describe('Journey Use-Cases', () => {
       expect(persistedArg.tiers).toHaveLength(30);
       expect(persistedArg.tiers[0].status).toBe('IN_PROGRESS');
       expect(persistedArg.tiers[0].unlockedAt).toEqual(FIXED_NOW);
-      expect(persistedArg.tiers[0].questionsCount).toBe(10);
-      expect(persistedArg.tiers[0].questions).toHaveLength(10);
-      expect(persistedArg.tiers[0].questions.map((q) => q.orderIndex)).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
-      ]);
+      expect(persistedArg.tiers[0].questionsCount).toBe(5);
+      expect(persistedArg.tiers[0].questions).toHaveLength(5);
+      expect(persistedArg.tiers[0].questions.map((q) => q.orderIndex)).toEqual([1, 2, 3, 4, 5]);
       for (let idx = 1; idx < 30; idx += 1) {
         expect(persistedArg.tiers[idx].status).toBe('LOCKED');
         expect(persistedArg.tiers[idx].unlockedAt).toBeNull();

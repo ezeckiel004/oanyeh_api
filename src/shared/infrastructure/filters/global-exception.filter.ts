@@ -2,6 +2,7 @@ import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from
 import { Request, Response } from 'express';
 import { DomainError } from '../../domain/domain-error';
 import { PiiRedactingLogger } from '../logging/pii-redacting.logger';
+import { captureServerException } from '../observability/sentry';
 
 export interface ApiErrorResponse {
   statusCode: number;
@@ -45,6 +46,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       },
       GlobalExceptionFilter.name,
     );
+
+    if (mapped.statusCode >= 500) {
+      captureServerException(exception, {
+        requestId,
+        method: request.method,
+        path: request.originalUrl ?? request.url,
+        statusCode: mapped.statusCode,
+      });
+    }
 
     const payload: ApiErrorResponse = {
       statusCode: mapped.statusCode,

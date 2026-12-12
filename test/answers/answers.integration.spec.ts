@@ -290,7 +290,7 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
       .expect(400);
   });
 
-  it('enforces R1 & R2 across full progression: 10/10 + 0/10 -> 403, 10/10 + 9/10 -> 403, 10/10 + 10/10 -> 200 & tier 2 unlocked', async () => {
+  it('enforces R1 & R2 across full progression: 5/5 + 0/5 -> 403, 5/5 + 4/5 -> 403, 5/5 + 5/5 -> 200 & tier 2 unlocked', async () => {
     const journeyId = await seedActiveJourney();
     const t1Questions = getTierQuestionsSorted(journeyId, 1);
     const t2Questions = getTierQuestionsSorted(journeyId, 2);
@@ -321,9 +321,9 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
       .expect(403);
     expect(lockedRes.body.errorCode).toBe('TIER_LOCKED');
 
-    // Sarah answers 10/10 on tier 1
+    // Sarah answers 5/5 on tier 1
     const SARAH_SECRET = 'REPONSE_CONFIDENTIELLE_SARAH_R1';
-    for (let i = 0; i < 10; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       const q = t1Questions[i];
       const payload = getTierQuestionPayload(q.questionType, `${SARAH_SECRET}_${i + 1}`);
       const res = await request(app.getHttpServer())
@@ -338,7 +338,7 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
       expect(res.body.tierNumber).toBe(1);
       expect(res.body.tierStatus).toBe('IN_PROGRESS');
       expect(res.body.myAnsweredCount).toBe(i + 1);
-      expect(res.body.totalQuestions).toBe(10);
+      expect(res.body.totalQuestions).toBe(5);
       expect(res.body.justRevealed).toBe(false);
       expect(res.body.nextTierUnlocked).toBe(false);
       expect(res.body.unlockedTierNumber).toBeNull();
@@ -355,7 +355,7 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
       .expect(409);
     expect(dupRes.body.errorCode).toBe('ALREADY_ANSWERED');
 
-    // 10/10 + 0/10 -> GET /revelation returns 403 TIER_NOT_REVEALED for both A and B
+    // 5/5 + 0/5 -> GET /revelation returns 403 TIER_NOT_REVEALED for both A and B
     for (const userId of [SARAH_ID, DAVID_ID]) {
       const rev0 = await request(app.getHttpServer())
         .get(`/api/v1/journeys/${journeyId}/tiers/1/revelation`)
@@ -370,19 +370,19 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
       .set('Authorization', authHeader(DAVID_ID))
       .expect(200);
     expect(davidTier1View.body.isRevealed).toBe(false);
-    expect(davidTier1View.body.partnerAnsweredCount).toBe(10);
+    expect(davidTier1View.body.partnerAnsweredCount).toBe(5);
     expect(collectObjectKeys(davidTier1View.body).has('partnerAnswer')).toBe(false);
     expect(JSON.stringify(davidTier1View.body)).not.toContain(SARAH_SECRET);
 
-    // Events emitted so far: 10 JourneyPartnerAnsweredEvent with zero answer text, 0 TierRevealed
-    expect(partnerAnsweredEvents).toHaveLength(10);
+    // Events emitted so far: 5 JourneyPartnerAnsweredEvent with zero answer text, 0 TierRevealed
+    expect(partnerAnsweredEvents).toHaveLength(5);
     expect(tierRevealedEvents).toHaveLength(0);
     expect(JSON.stringify(partnerAnsweredEvents)).not.toContain(SARAH_SECRET);
-    expect(partnerAnsweredEvents[9].payload.actorCompletedTier).toBe(true);
+    expect(partnerAnsweredEvents[4].payload.actorCompletedTier).toBe(true);
 
-    // David answers 9/10 on tier 1
+    // David answers 4/5 on tier 1
     const DAVID_SECRET = 'REPONSE_CONFIDENTIELLE_DAVID_R1';
-    for (let i = 0; i < 9; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       const q = t1Questions[i];
       const payload = getTierQuestionPayload(q.questionType, `${DAVID_SECRET}_${i + 1}`);
       const res = await request(app.getHttpServer())
@@ -393,7 +393,7 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
       expect(res.body.justRevealed).toBe(false);
     }
 
-    // 10/10 + 9/10 -> GET /revelation STILL returns 403 TIER_NOT_REVEALED for both A and B
+    // 5/5 + 4/5 -> GET /revelation STILL returns 403 TIER_NOT_REVEALED for both A and B
     for (const userId of [SARAH_ID, DAVID_ID]) {
       const rev4 = await request(app.getHttpServer())
         .get(`/api/v1/journeys/${journeyId}/tiers/1/revelation`)
@@ -403,17 +403,17 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
     }
     expect(summaryQueueMock.add).not.toHaveBeenCalled();
 
-    // David submits 10/10 -> triggers atomic revelation + unlocks tier 2 + creates TierSummary PENDING + enqueues summary.generate
-    const lastQ = t1Questions[9];
+    // David submits 5/5 -> triggers atomic revelation + unlocks tier 2 + creates TierSummary PENDING + enqueues summary.generate
+    const lastQ = t1Questions[4];
     const finalSubmitRes = await request(app.getHttpServer())
       .post(`/api/v1/journeys/${journeyId}/tiers/1/questions/${lastQ.journeyQuestionId}/answer`)
       .set('Authorization', authHeader(DAVID_ID))
       .set('X-Request-Id', 'req-reveal-1')
-      .send(getTierQuestionPayload(lastQ.questionType, `${DAVID_SECRET}_10`))
+      .send(getTierQuestionPayload(lastQ.questionType, `${DAVID_SECRET}_5`))
       .expect(201);
 
     expect(finalSubmitRes.body.tierStatus).toBe('COMPLETED');
-    expect(finalSubmitRes.body.myAnsweredCount).toBe(10);
+    expect(finalSubmitRes.body.myAnsweredCount).toBe(5);
     expect(finalSubmitRes.body.justRevealed).toBe(true);
     expect(finalSubmitRes.body.nextTierUnlocked).toBe(true);
     expect(finalSubmitRes.body.unlockedTierNumber).toBe(2);
@@ -452,16 +452,16 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
     expect(revSarah.body.tierNumber).toBe(1);
     expect(revSarah.body.nextTierUnlocked).toBe(true);
     expect(revSarah.body.nextTierNumber).toBe(2);
-    expect(revSarah.body.items).toHaveLength(10);
-    expect(revSarah.body.items[9].myAnswer.textResponse).toBe(`${SARAH_SECRET}_10`);
-    expect(revSarah.body.items[9].partnerAnswer.textResponse).toBe(`${DAVID_SECRET}_10`);
+    expect(revSarah.body.items).toHaveLength(5);
+    expect(revSarah.body.items[4].myAnswer.textResponse).toBe(`${SARAH_SECRET}_5`);
+    expect(revSarah.body.items[4].partnerAnswer.textResponse).toBe(`${DAVID_SECRET}_5`);
 
     const revDavid = await request(app.getHttpServer())
       .get(`/api/v1/journeys/${journeyId}/tiers/1/revelation`)
       .set('Authorization', authHeader(DAVID_ID))
       .expect(200);
-    expect(revDavid.body.items[9].myAnswer.textResponse).toBe(`${DAVID_SECRET}_10`);
-    expect(revDavid.body.items[9].partnerAnswer.textResponse).toBe(`${SARAH_SECRET}_10`);
+    expect(revDavid.body.items[4].myAnswer.textResponse).toBe(`${DAVID_SECRET}_5`);
+    expect(revDavid.body.items[4].partnerAnswer.textResponse).toBe(`${SARAH_SECRET}_5`);
 
     // R2: Submitting on COMPLETED tier 1 -> 409 TIER_ALREADY_COMPLETED
     const completedRes = await request(app.getHttpServer())
@@ -481,12 +481,12 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
     expect(tier2View.body.status).toBe('IN_PROGRESS');
   });
 
-  it('handles concurrent Promise.all submission of 10th answer from A and B with exactly ONE revelation and ONE summary job', async () => {
+  it('handles concurrent Promise.all submission of 5th answer from A and B with exactly ONE revelation and ONE summary job', async () => {
     const journeyId = await seedActiveJourney();
     const t1Questions = getTierQuestionsSorted(journeyId, 1);
 
-    // Put both Sarah and David at 9/10 on tier 1
-    for (let i = 0; i < 9; i += 1) {
+    // Put both Sarah and David at 4/5 on tier 1
+    for (let i = 0; i < 4; i += 1) {
       const q = t1Questions[i];
       await request(app.getHttpServer())
         .post(`/api/v1/journeys/${journeyId}/tiers/1/questions/${q.journeyQuestionId}/answer`)
@@ -504,17 +504,17 @@ describe('Answers Module HTTP Integration (/api/v1/journeys/.../answer & /revela
     summaryQueueMock.add.mockClear();
     tierRevealedEvents.length = 0;
 
-    // Concurrent 10th answer from BOTH A and B via Promise.all
-    const q10 = t1Questions[9];
+    // Concurrent 5th answer from BOTH A and B via Promise.all
+    const q5 = t1Questions[4];
     const [resA, resB] = await Promise.all([
       request(app.getHttpServer())
-        .post(`/api/v1/journeys/${journeyId}/tiers/1/questions/${q10.journeyQuestionId}/answer`)
+        .post(`/api/v1/journeys/${journeyId}/tiers/1/questions/${q5.journeyQuestionId}/answer`)
         .set('Authorization', authHeader(SARAH_ID))
-        .send(getTierQuestionPayload(q10.questionType, 'Sarah-10-concurrent')),
+        .send(getTierQuestionPayload(q5.questionType, 'Sarah-5-concurrent')),
       request(app.getHttpServer())
-        .post(`/api/v1/journeys/${journeyId}/tiers/1/questions/${q10.journeyQuestionId}/answer`)
+        .post(`/api/v1/journeys/${journeyId}/tiers/1/questions/${q5.journeyQuestionId}/answer`)
         .set('Authorization', authHeader(DAVID_ID))
-        .send(getTierQuestionPayload(q10.questionType, 'David-10-concurrent')),
+        .send(getTierQuestionPayload(q5.questionType, 'David-5-concurrent')),
     ]);
 
     expect(resA.status).toBe(201);

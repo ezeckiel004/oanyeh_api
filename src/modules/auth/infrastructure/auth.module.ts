@@ -19,6 +19,7 @@ import { RegisterUseCase } from '../application/use-cases/register.use-case';
 import { ResendVerificationUseCase } from '../application/use-cases/resend-verification.use-case';
 import { VerifyContactUseCase } from '../application/use-cases/verify-contact.use-case';
 import { IAuthUnitOfWork } from '../domain/ports/auth-unit-of-work.port';
+import { ILoginAttemptTrackerPort } from '../domain/ports/login-attempt-tracker.port';
 import { IOtpCodeGeneratorPort } from '../domain/ports/otp-code-generator.port';
 import { IOtpEmailSenderPort } from '../domain/ports/otp-email-sender.port';
 import { IPasswordHasherPort } from '../domain/ports/password-hasher.port';
@@ -28,11 +29,13 @@ import { IUserAccountRepository } from '../domain/ports/user-account.repository.
 import { IVerificationCodeRepository } from '../domain/ports/verification-code.repository.port';
 import { AuthController } from '../presentation/controllers/auth.controller';
 import { CryptoOtpCodeGeneratorAdapter } from './adapters/crypto-otp-code-generator.adapter';
+import { InMemoryLoginAttemptTrackerAdapter } from './adapters/in-memory-login-attempt-tracker.adapter';
 import { JwtTokenServiceAdapter } from './adapters/jwt-token-service.adapter';
 import { ScryptPasswordHasherAdapter } from './adapters/scrypt-password-hasher.adapter';
 import { SmtpOtpEmailSenderAdapter } from './adapters/smtp-otp-email-sender.adapter';
 import {
   AUTH_UNIT_OF_WORK,
+  LOGIN_ATTEMPT_TRACKER_PORT,
   OTP_CODE_GENERATOR_PORT,
   OTP_EMAIL_SENDER_PORT,
   PASSWORD_HASHER_PORT,
@@ -97,6 +100,10 @@ import { PrismaVerificationCodeRepository } from './prisma/prisma-verification-c
       inject: [ConfigService, PiiRedactingLogger],
       useFactory: (configService: ConfigService<EnvConfig, true>, logger: PiiRedactingLogger) =>
         new SmtpOtpEmailSenderAdapter(configService, logger),
+    },
+    {
+      provide: LOGIN_ATTEMPT_TRACKER_PORT,
+      useFactory: () => new InMemoryLoginAttemptTrackerAdapter(),
     },
     {
       provide: RegisterUseCase,
@@ -200,6 +207,7 @@ import { PrismaVerificationCodeRepository } from './prisma/prisma-verification-c
         TOKEN_SERVICE_PORT,
         CLOCK_PORT,
         ID_GENERATOR,
+        LOGIN_ATTEMPT_TRACKER_PORT,
       ],
       useFactory: (
         userAccounts: IUserAccountRepository,
@@ -208,6 +216,7 @@ import { PrismaVerificationCodeRepository } from './prisma/prisma-verification-c
         tokenService: ITokenServicePort,
         clock: IClock,
         idGenerator: IIdGenerator,
+        loginAttemptTracker: ILoginAttemptTrackerPort,
       ) =>
         new LoginUseCase(
           userAccounts,
@@ -216,6 +225,7 @@ import { PrismaVerificationCodeRepository } from './prisma/prisma-verification-c
           tokenService,
           clock,
           idGenerator,
+          loginAttemptTracker,
         ),
     },
     {

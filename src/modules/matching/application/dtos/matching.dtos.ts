@@ -52,6 +52,28 @@ export interface IncomingInterestListOutput {
   total: number;
 }
 
+export interface SearchProfilesInput {
+  userId: string;
+  query: string;
+  limit?: number;
+}
+
+export interface SearchProfileItemOutput {
+  profile: PublicPartnerProfileSummaryOutput;
+  hasIncomingInterest: boolean;
+  incomingMode: MatchMode | null;
+  alreadyDecided: boolean;
+  alreadyMatched: boolean;
+  matchId: string | null;
+  journeyId: string | null;
+  conversationId: string | null;
+}
+
+export interface SearchProfilesOutput {
+  items: SearchProfileItemOutput[];
+  total: number;
+}
+
 export interface DailySuggestionsOutput {
   suggestionDateUtc: string;
   dailyLimit: number;
@@ -65,6 +87,7 @@ export interface SubmitDecisionInput {
   targetUserId: string;
   decision: DecisionType;
   mode: MatchMode;
+  fromSearch?: boolean;
 }
 
 export interface SubmitDecisionOutput {

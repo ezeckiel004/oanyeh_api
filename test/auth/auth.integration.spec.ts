@@ -176,6 +176,14 @@ describe('Auth Module HTTP Integration (/api/v1/auth/*)', () => {
       .expect(204);
     expect(sentEmails).toHaveLength(1);
 
+    // Simulate cooldown elapsed (> 60s) before testing resend verification
+    for (const [id, vc] of prismaMock.verificationCodes.entries()) {
+      prismaMock.verificationCodes.set(id, {
+        ...vc,
+        createdAt: new Date(Date.now() - 65_000),
+      });
+    }
+
     // Resend verification for sarah returns 204 and invalidates old OTP
     await request(app.getHttpServer())
       .post('/api/v1/auth/resend-verification')
@@ -183,6 +191,12 @@ describe('Auth Module HTTP Integration (/api/v1/auth/*)', () => {
       .expect(204);
     expect(sentEmails).toHaveLength(2);
     const secondOtp = sentEmails[1].code;
+
+    // Immediate consecutive resend hits 60s cooldown (429 RATE_LIMIT_EXCEEDED)
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/resend-verification')
+      .send({ email: 'sarah@exemple.fr', channel: 'EMAIL' })
+      .expect(429);
 
     // Old OTP fails
     await request(app.getHttpServer())

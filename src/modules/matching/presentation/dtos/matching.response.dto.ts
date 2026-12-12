@@ -106,6 +106,40 @@ export class IncomingInterestListResponseDto {
   total!: number;
 }
 
+export class SearchProfileItemViewDto {
+  @ApiProperty({ type: PublicPartnerProfileSummaryDto })
+  profile!: PublicPartnerProfileSummaryDto;
+
+  @ApiProperty()
+  hasIncomingInterest!: boolean;
+
+  @ApiPropertyOptional({ enum: MATCH_MODES, nullable: true })
+  incomingMode!: MatchMode | null;
+
+  @ApiProperty()
+  alreadyDecided!: boolean;
+
+  @ApiProperty()
+  alreadyMatched!: boolean;
+
+  @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
+  matchId!: string | null;
+
+  @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
+  journeyId!: string | null;
+
+  @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
+  conversationId!: string | null;
+}
+
+export class SearchProfilesResponseDto {
+  @ApiProperty({ type: [SearchProfileItemViewDto] })
+  items!: SearchProfileItemViewDto[];
+
+  @ApiProperty()
+  total!: number;
+}
+
 export class DailySuggestionsResponseDto {
   @ApiProperty({ format: 'date' })
   suggestionDateUtc!: string;

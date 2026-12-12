@@ -47,6 +47,17 @@ export class ResendVerificationUseCase {
       throw new OtpResendRateLimitError();
     }
 
+    if (recentCount > 0) {
+      const cooldownCount = await this.verificationCodes.countRecentSince(
+        user.id,
+        'EMAIL',
+        OtpPolicy.computeResendCooldownStart(now),
+      );
+      if (cooldownCount > 0) {
+        throw new OtpResendRateLimitError();
+      }
+    }
+
     const verificationId = this.idGenerator.nextUuid();
     const plainOtp = this.otpCodeGenerator.generateSixDigitCode();
     const codeHash = this.otpCodeGenerator.hashCode(verificationId, plainOtp);

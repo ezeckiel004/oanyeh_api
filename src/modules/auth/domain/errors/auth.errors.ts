@@ -29,6 +29,15 @@ export class InvalidCredentialsError extends UnauthorizedDomainError {
   }
 }
 
+export class LoginRateLimitError extends RateLimitDomainError {
+  constructor() {
+    super(
+      'RATE_LIMIT_EXCEEDED',
+      'Trop de tentatives de connexion. Réessayez dans quelques instants.',
+    );
+  }
+}
+
 export class InvalidVerificationCodeError extends UnauthorizedDomainError {
   constructor() {
     super('UNAUTHORIZED', 'Code de vérification invalide ou expiré.');

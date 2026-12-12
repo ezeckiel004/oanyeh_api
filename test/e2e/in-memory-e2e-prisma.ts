@@ -621,31 +621,58 @@ export class InMemoryE2ePrismaMock {
       where: {
         userId?: { in?: string[]; notIn?: string[] };
         isDiscoverable?: boolean;
+        displayName?: { contains: string; mode?: string };
+        countryCode?: string;
+        relationshipMode?: { in?: string[] };
         user?: { status: AccountStatus };
       };
+      orderBy?: { displayName?: 'asc' | 'desc' };
+      take?: number;
     }) => {
-      return Array.from(this.profiles.values())
-        .filter((p) => {
-          if (
-            args.where.isDiscoverable !== undefined &&
-            p.isDiscoverable !== args.where.isDiscoverable
-          ) {
-            return false;
-          }
-          if (args.where.userId?.in && !args.where.userId.in.includes(p.userId)) {
-            return false;
-          }
-          if (args.where.userId?.notIn && args.where.userId.notIn.includes(p.userId)) {
-            return false;
-          }
-          const user = this.users.get(p.userId);
-          if (!user) return false;
-          if (args.where.user?.status && user.status !== args.where.user.status) {
-            return false;
-          }
-          return true;
-        })
-        .map((p) => {
+      const needle = args.where.displayName?.contains?.toLowerCase();
+      const filtered = Array.from(this.profiles.values()).filter((p) => {
+        if (
+          args.where.isDiscoverable !== undefined &&
+          p.isDiscoverable !== args.where.isDiscoverable
+        ) {
+          return false;
+        }
+        if (needle && !p.displayName.toLowerCase().includes(needle)) {
+          return false;
+        }
+        if (
+          args.where.countryCode &&
+          p.countryCode.toUpperCase() !== args.where.countryCode.toUpperCase()
+        ) {
+          return false;
+        }
+        if (
+          args.where.relationshipMode?.in &&
+          !args.where.relationshipMode.in.includes(p.relationshipMode)
+        ) {
+          return false;
+        }
+        if (args.where.userId?.in && !args.where.userId.in.includes(p.userId)) {
+          return false;
+        }
+        if (args.where.userId?.notIn && args.where.userId.notIn.includes(p.userId)) {
+          return false;
+        }
+        const user = this.users.get(p.userId);
+        if (!user) return false;
+        if (args.where.user?.status && user.status !== args.where.user.status) {
+          return false;
+        }
+        return true;
+      });
+
+      if (args.orderBy?.displayName) {
+        const factor = args.orderBy.displayName === 'desc' ? -1 : 1;
+        filtered.sort((a, b) => a.displayName.localeCompare(b.displayName) * factor);
+      }
+
+      const sliced = args.take ? filtered.slice(0, args.take) : filtered;
+      return sliced.map((p) => {
           const user = this.users.get(p.userId)!;
           const activeFaithConsents = this.consents
             .filter(

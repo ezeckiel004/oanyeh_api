@@ -8,8 +8,10 @@ import { AppModule } from './app.module';
 import { createCorsOptions } from './shared/config/cors.config';
 import { EnvConfig } from './shared/config/env.schema';
 import { PiiRedactingLogger } from './shared/infrastructure/logging/pii-redacting.logger';
+import { initSentryIfConfigured } from './shared/infrastructure/observability/sentry';
 
 async function bootstrap(): Promise<void> {
+  initSentryIfConfigured();
   const logger = new PiiRedactingLogger();
   const app = await NestFactory.create(AppModule, {
     logger,

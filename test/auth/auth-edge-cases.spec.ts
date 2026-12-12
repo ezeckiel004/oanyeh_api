@@ -13,10 +13,12 @@ import {
   InvalidCredentialsError,
   InvalidRefreshTokenError,
   InvalidVerificationCodeError,
+  LoginRateLimitError,
   OtpAttemptsExceededError,
   OtpResendRateLimitError,
 } from '../../src/modules/auth/domain/errors/auth.errors';
 import { OtpPolicy } from '../../src/modules/auth/domain/policies/otp.policy';
+import { InMemoryLoginAttemptTrackerAdapter } from '../../src/modules/auth/infrastructure/adapters/in-memory-login-attempt-tracker.adapter';
 import {
   AuthTransactionContext,
   IAuthUnitOfWork,
@@ -226,6 +228,54 @@ describe('Auth Edge Cases & Branch Coverage', () => {
     await expect(resend.execute({ email: 'sarah@exemple.fr', channel: 'EMAIL' })).rejects.toThrow(
       OtpResendRateLimitError,
     );
+
+    // 60s cooldown rejects quick consecutive resend even under window limit
+    userRepo.findByEmail.mockResolvedValueOnce(makeUser('PENDING_VERIFICATION'));
+    verifRepo.countRecentSince.mockResolvedValueOnce(1).mockResolvedValueOnce(1);
+    await expect(resend.execute({ email: 'sarah@exemple.fr', channel: 'EMAIL' })).rejects.toThrow(
+      OtpResendRateLimitError,
+    );
+
+    // Progressive login lockout locks after 5 consecutive failures and resets on success
+    let currentTime = new Date(now.getTime());
+    const mutableClock: IClock = {
+      now: () => new Date(currentTime.getTime()),
+      todayUtcDateString: () => '2026-11-28',
+    };
+    const tracker = new InMemoryLoginAttemptTrackerAdapter();
+    const loginUserRepo = { findByEmail: jest.fn().mockResolvedValue(makeUser('ACTIVE')) } as unknown as jest.Mocked<IUserAccountRepository>;
+    const loginRefreshRepo = { create: jest.fn() } as unknown as jest.Mocked<IRefreshSessionRepository>;
+    const loginHasher = { verify: jest.fn().mockResolvedValue(false) } as unknown as jest.Mocked<IPasswordHasherPort>;
+    const loginTokens = {
+      signAccessToken: jest.fn().mockResolvedValue('acc'),
+      signRefreshToken: jest.fn().mockResolvedValue('ref'),
+      hashRefreshToken: jest.fn().mockReturnValue('rh'),
+      generateRefreshToken: jest.fn().mockReturnValue({ plain: 'ref', hash: 'h' }),
+      getAccessTtlSeconds: jest.fn().mockReturnValue(900),
+      getRefreshTtlSeconds: jest.fn().mockReturnValue(86400),
+    } as unknown as jest.Mocked<ITokenServicePort>;
+    const guardedLogin = new LoginUseCase(
+      loginUserRepo,
+      loginRefreshRepo,
+      loginHasher,
+      loginTokens,
+      mutableClock,
+      idGenerator,
+      tracker,
+    );
+
+    for (let i = 0; i < 5; i += 1) {
+      await expect(guardedLogin.execute({ email: 'sarah@exemple.fr', password: 'wrong' })).rejects.toThrow(
+        InvalidCredentialsError,
+      );
+    }
+    await expect(guardedLogin.execute({ email: 'sarah@exemple.fr', password: 'wrong' })).rejects.toThrow(
+      LoginRateLimitError,
+    );
+    currentTime = new Date(currentTime.getTime() + 61_000);
+    loginHasher.verify.mockResolvedValueOnce(true);
+    const loginOk = await guardedLogin.execute({ email: 'sarah@exemple.fr', password: 'ok' });
+    expect(loginOk.accessToken).toBe('acc');
 
     const refreshRepo = {
       findByTokenHash: jest.fn().mockResolvedValue(null),

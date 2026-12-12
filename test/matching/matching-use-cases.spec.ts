@@ -4,6 +4,7 @@ import { GetDailySuggestionsUseCase } from '../../src/modules/matching/applicati
 import { ListBlocksUseCase } from '../../src/modules/matching/application/use-cases/list-blocks.use-case';
 import { ListIncomingInterestsUseCase } from '../../src/modules/matching/application/use-cases/list-incoming-interests.use-case';
 import { ListMatchesUseCase } from '../../src/modules/matching/application/use-cases/list-matches.use-case';
+import { SearchProfilesUseCase } from '../../src/modules/matching/application/use-cases/search-profiles.use-case';
 import { SubmitDecisionUseCase } from '../../src/modules/matching/application/use-cases/submit-decision.use-case';
 import { UnblockUserUseCase } from '../../src/modules/matching/application/use-cases/unblock-user.use-case';
 import { UnmatchUseCase } from '../../src/modules/matching/application/use-cases/unmatch.use-case';
@@ -66,6 +67,7 @@ describe('Matching Use-Cases (Unit)', () => {
   let getDailySuggestionsUseCase: GetDailySuggestionsUseCase;
   let submitDecisionUseCase: SubmitDecisionUseCase;
   let listIncomingInterestsUseCase: ListIncomingInterestsUseCase;
+  let searchProfilesUseCase: SearchProfilesUseCase;
   let listMatchesUseCase: ListMatchesUseCase;
   let unmatchUseCase: UnmatchUseCase;
   let listBlocksUseCase: ListBlocksUseCase;
@@ -130,6 +132,13 @@ describe('Matching Use-Cases (Unit)', () => {
       idGenerator,
     );
     listIncomingInterestsUseCase = new ListIncomingInterestsUseCase(
+      profileReader,
+      matchDecisionRepo,
+      matchRepo,
+      userBlockRepo,
+      clock,
+    );
+    searchProfilesUseCase = new SearchProfilesUseCase(
       profileReader,
       matchDecisionRepo,
       matchRepo,
@@ -877,5 +886,39 @@ describe('Matching Use-Cases (Unit)', () => {
     // Once matched, David no longer appears in incoming interests
     const afterMatchIncoming = await listIncomingInterestsUseCase.execute(SARAH_ID);
     expect(afterMatchIncoming.total).toBe(0);
+  });
+
+  it('searches discoverable profiles by pseudo and supports SubmitDecision with fromSearch=true', async () => {
+    prismaMock.seedUserAndProfile(
+      { id: SARAH_ID },
+      { gender: 'WOMAN', seekingGenders: ['MAN'], relationshipMode: 'BOTH' },
+    );
+    prismaMock.seedUserAndProfile(
+      { id: DAVID_ID },
+      { displayName: 'DavidB', gender: 'MAN', seekingGenders: ['WOMAN'], relationshipMode: 'DATING' },
+    );
+    prismaMock.seedUserAndProfile(
+      { id: ALEX_ID },
+      { displayName: 'Alexandre', gender: 'MAN', seekingGenders: ['WOMAN'], relationshipMode: 'DATING' },
+    );
+
+    const tooShort = await searchProfilesUseCase.execute({ userId: SARAH_ID, query: 'd' });
+    expect(tooShort.total).toBe(0);
+
+    const found = await searchProfilesUseCase.execute({ userId: SARAH_ID, query: 'david' });
+    expect(found.total).toBe(1);
+    expect(found.items[0].profile.userId).toBe(DAVID_ID);
+    expect(found.items[0].alreadyMatched).toBe(false);
+
+    // Decision from search succeeds without daily_suggestions row
+    const res = await submitDecisionUseCase.execute({
+      userId: SARAH_ID,
+      targetUserId: DAVID_ID,
+      decision: 'INTERESTED',
+      mode: 'DATING',
+      fromSearch: true,
+    });
+    expect(res.decision).toBe('INTERESTED');
+    expect(res.isMutualMatch).toBe(false);
   });
 });

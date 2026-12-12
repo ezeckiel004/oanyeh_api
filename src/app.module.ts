@@ -3,6 +3,7 @@ import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
+import { ThrottlerModule } from '@nestjs/throttler';
 import Redis from 'ioredis';
 import { AdminModule } from './modules/admin/infrastructure/admin.module';
 import { AnswersModule } from './modules/answers/infrastructure/answers.module';
@@ -20,11 +21,13 @@ import { RolesGuard } from './shared/infrastructure/auth/roles.guard';
 import { GlobalExceptionFilter } from './shared/infrastructure/filters/global-exception.filter';
 import { RequestIdMiddleware } from './shared/infrastructure/middleware/request-id.middleware';
 import { RedisService } from './shared/infrastructure/redis/redis.service';
+import { AppThrottlerGuard } from './shared/infrastructure/security/app-throttler.guard';
 import { SharedModule } from './shared/infrastructure/shared.module';
 
 @Module({
   imports: [
     SharedModule,
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 120 }]),
     EventEmitterModule.forRoot(),
     BullModule.forRootAsync({
       inject: [ConfigService, RedisService],
@@ -72,6 +75,10 @@ import { SharedModule } from './shared/infrastructure/shared.module';
     NotificationsModule,
   ],
   providers: [
+    {
+      provide: APP_GUARD,
+      useClass: AppThrottlerGuard,
+    },
     {
       provide: APP_GUARD,
       useClass: JwtAccessGuard,
