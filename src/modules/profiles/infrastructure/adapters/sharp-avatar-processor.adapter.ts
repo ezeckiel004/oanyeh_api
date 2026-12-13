@@ -57,4 +57,11 @@ export class SharpAvatarProcessorAdapter implements IAvatarProcessorPort {
       blurStrongData,
     };
   }
+
+  async toNotificationJpeg(imageBuffer: Buffer): Promise<Buffer> {
+    return sharp(imageBuffer)
+      .resize(256, 256, { fit: 'cover', position: 'centre' })
+      .jpeg({ quality: 85 })
+      .toBuffer();
+  }
 }

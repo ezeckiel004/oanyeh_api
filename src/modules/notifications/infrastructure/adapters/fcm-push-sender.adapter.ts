@@ -56,20 +56,29 @@ export class FcmPushSenderAdapter implements IPushSenderPort {
           notification: {
             title: payload.title,
             body: payload.body,
+            ...(payload.imageUrl ? { imageUrl: payload.imageUrl } : {}),
           },
           data: payload.data,
           android: {
             priority: 'high',
+            ...(payload.tag ? { collapseKey: payload.tag } : {}),
             notification: {
-              channelId: 'oanyeh_general',
+              channelId: payload.channelId ?? 'oanyeh_general',
+              sound: 'default',
+              color: '#8B1E3F',
+              ...(payload.tag ? { tag: payload.tag } : {}),
+              ...(payload.imageUrl ? { imageUrl: payload.imageUrl } : {}),
             },
           },
           apns: {
             payload: {
               aps: {
                 sound: 'default',
+                ...(payload.imageUrl ? { mutableContent: true } : {}),
+                ...(payload.tag ? { threadId: payload.tag } : {}),
               },
             },
+            ...(payload.imageUrl ? { fcmOptions: { imageUrl: payload.imageUrl } } : {}),
           },
         });
 

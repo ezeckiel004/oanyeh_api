@@ -91,7 +91,8 @@ export class HandlePushDomainEventsUseCase {
   }
 
   /**
-   * R7 privacy: pushes a discreet notification without leaking message content on lockscreen.
+   * WhatsApp-style push notification: sender displayName as title, clean message preview as body,
+   * signed sender avatar URL (respecting R1 progressive blur), and conversation grouping tag.
    */
   async onChatMessageCreated(payload: ChatMessageCreatedPayload): Promise<void> {
     if (!this.pushSender.isConfigured()) {
@@ -107,17 +108,40 @@ export class HandlePushDomainEventsUseCase {
       return;
     }
 
-    const names = await this.contextReader.findDisplayNamesByUserIds([senderId]);
-    const senderName = names.get(senderId);
+    const messageId = normalizeNotificationUuid(payload.messageId);
     const conversationId = normalizeNotificationUuid(payload.conversationId);
 
+    const chatContext = this.contextReader.findChatMessageNotificationContext
+      ? await this.contextReader.findChatMessageNotificationContext(
+          messageId,
+          senderId,
+          recipientId,
+        )
+      : null;
+
+    let senderName = chatContext?.senderDisplayName?.trim() || null;
+    if (!senderName) {
+      const names = await this.contextReader.findDisplayNamesByUserIds([senderId]);
+      senderName = names.get(senderId) ?? null;
+    }
+
+    const body = formatMessagePreview(chatContext?.messagePreview);
+    const senderAvatarUrl = chatContext?.senderAvatarUrl?.trim() || undefined;
+    const tag = `chat:${conversationId}`;
+
     await this.dispatchToUser(recipientId, {
-      title: senderName ? `Message de ${senderName}` : 'Nouveau message',
-      body: 'Vous avez reçu un nouveau message sur OANYEH.',
+      title: senderName ?? 'Nouveau message',
+      body,
+      ...(senderAvatarUrl ? { imageUrl: senderAvatarUrl } : {}),
+      tag,
+      channelId: 'oanyeh_general',
       data: {
         type: 'CHAT_MESSAGE',
         route: `/conversations/${conversationId}`,
         conversationId,
+        senderId,
+        ...(senderName ? { senderName } : {}),
+        ...(senderAvatarUrl ? { senderAvatarUrl } : {}),
       },
     });
   }
@@ -257,4 +281,17 @@ export class HandlePushDomainEventsUseCase {
       await this.tokenRepo.deleteTokens(result.invalidTokens);
     }
   }
+}
+
+const CHAT_PREVIEW_MAX_LENGTH = 160;
+
+function formatMessagePreview(rawPreview?: string | null): string {
+  const collapsed = (rawPreview ?? '').replace(/\s+/g, ' ').trim();
+  if (collapsed.length === 0) {
+    return 'Nouveau message';
+  }
+  if (collapsed.length <= CHAT_PREVIEW_MAX_LENGTH) {
+    return collapsed;
+  }
+  return `${collapsed.slice(0, CHAT_PREVIEW_MAX_LENGTH - 1).trimEnd()}…`;
 }

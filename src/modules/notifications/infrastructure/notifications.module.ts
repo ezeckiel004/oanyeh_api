@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { EnvConfig } from '../../../shared/config/env.schema';
 import { CLOCK_PORT, IClock } from '../../../shared/domain/ports/clock.port';
 import { ID_GENERATOR, IIdGenerator } from '../../../shared/domain/ports/id-generator.port';
 import { PrismaService } from '../../../shared/infrastructure/prisma/prisma.service';
@@ -38,8 +40,9 @@ import { NotificationsDomainEventListener } from './processors/notifications-dom
     },
     {
       provide: NOTIFICATION_CONTEXT_READER,
-      inject: [PrismaService],
-      useFactory: (prisma: PrismaService) => new PrismaNotificationContextReader(prisma),
+      inject: [PrismaService, ConfigService],
+      useFactory: (prisma: PrismaService, configService: ConfigService<EnvConfig, true>) =>
+        new PrismaNotificationContextReader(prisma, configService),
     },
     {
       provide: JOURNEY_TURN_REMINDER_READER,

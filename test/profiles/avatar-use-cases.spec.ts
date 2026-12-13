@@ -13,6 +13,11 @@ import {
   ValidationDomainError,
 } from '../../src/shared/domain/domain-error';
 import { IClock } from '../../src/shared/domain/ports/clock.port';
+import {
+  resolvePublicApiBaseUrl,
+  signSignedAvatarUrl,
+  verifySignedAvatarSignature,
+} from '../../src/shared/infrastructure/security/avatar-url-signature';
 
 describe('Profile Avatar Use-Cases & Progressive Blur (Unit)', () => {
   const ALICE = '11111111-1111-4111-8111-111111111111';
@@ -50,7 +55,7 @@ describe('Profile Avatar Use-Cases & Progressive Blur (Unit)', () => {
 
     const processor = new SharpAvatarProcessorAdapter();
     const uploadUseCase = new UploadMyAvatarUseCase(avatarRepo, processor, clock);
-    const getUseCase = new GetUserAvatarUseCase(avatarRepo);
+    const getUseCase = new GetUserAvatarUseCase(avatarRepo, processor);
     const deleteUseCase = new DeleteMyAvatarUseCase(avatarRepo);
 
     // Reject empty or invalid image
@@ -105,6 +110,66 @@ describe('Profile Avatar Use-Cases & Progressive Blur (Unit)', () => {
     const clearView = await getUseCase.execute({ viewerUserId: BOB, targetUserId: ALICE });
     expect(clearView.clarity).toBe('CLEAR');
     expect(clearView.data.equals(saved.clearImageData)).toBe(true);
+
+    // JPEG notification format preserves progressive blur while returning 256x256 JPEG
+    currentClarity = 'BLUR_STRONG';
+    const jpegNotifView = await getUseCase.execute({
+      viewerUserId: BOB,
+      targetUserId: ALICE,
+      format: 'jpeg',
+    });
+    expect(jpegNotifView.clarity).toBe('BLUR_STRONG');
+    expect(jpegNotifView.mimeType).toBe('image/jpeg');
+    const jpegMeta = await sharp(jpegNotifView.data).metadata();
+    expect(jpegMeta.format).toBe('jpeg');
+    expect(jpegMeta.width).toBe(256);
+
+    // HMAC signed avatar URL signs, validates, and rejects tampering or expiry
+    const signedUrl = signSignedAvatarUrl({
+      baseUrl: 'https://oanyeh-api.onrender.com',
+      targetUserId: ALICE,
+      viewerUserId: BOB,
+      secret: 'super-secret-signing-key-for-tests-1234',
+      ttlSeconds: 3600,
+      nowMs: FIXED_NOW.getTime(),
+    });
+    const parsedSigned = new URL(signedUrl);
+    const expSec = Number(parsedSigned.searchParams.get('exp'));
+    const sig = parsedSigned.searchParams.get('sig')!;
+    expect(
+      verifySignedAvatarSignature({
+        targetUserId: ALICE,
+        viewerUserId: BOB,
+        expSec,
+        sig,
+        secret: 'super-secret-signing-key-for-tests-1234',
+        nowMs: FIXED_NOW.getTime() + 1000,
+      }),
+    ).toBe(true);
+    expect(
+      verifySignedAvatarSignature({
+        targetUserId: ALICE,
+        viewerUserId: BOB,
+        expSec,
+        sig: sig.replace(/^./, sig[0] === 'a' ? 'b' : 'a'),
+        secret: 'super-secret-signing-key-for-tests-1234',
+        nowMs: FIXED_NOW.getTime() + 1000,
+      }),
+    ).toBe(false);
+    expect(
+      verifySignedAvatarSignature({
+        targetUserId: ALICE,
+        viewerUserId: BOB,
+        expSec,
+        sig,
+        secret: 'super-secret-signing-key-for-tests-1234',
+        nowMs: FIXED_NOW.getTime() + 4000 * 1000,
+      }),
+    ).toBe(false);
+    expect(resolvePublicApiBaseUrl('http://localhost:3000', 'https://oanyeh-api.onrender.com')).toBe(
+      'https://oanyeh-api.onrender.com',
+    );
+    expect(resolvePublicApiBaseUrl('http://localhost:3000', '')).toBeNull();
 
     // Delete clears record and subsequent GET throws NotFoundDomainError
     await deleteUseCase.execute(ALICE);

@@ -10,10 +10,12 @@ import {
   ParseUUIDPipe,
   Post,
   Put,
+  Query,
   Res,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
@@ -24,9 +26,12 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { EnvConfig } from '../../../../shared/config/env.schema';
 import { UnauthorizedDomainError } from '../../../../shared/domain/domain-error';
 import { CurrentUser } from '../../../../shared/infrastructure/auth/current-user.decorator';
 import { AuthenticatedUser } from '../../../../shared/infrastructure/auth/jwt-payload.type';
+import { Public } from '../../../../shared/infrastructure/auth/public.decorator';
+import { verifySignedAvatarSignature } from '../../../../shared/infrastructure/security/avatar-url-signature';
 import { DeleteMyAvatarUseCase } from '../../application/use-cases/delete-my-avatar.use-case';
 import { GetMyProfileUseCase } from '../../application/use-cases/get-my-profile.use-case';
 import { GetReferenceDataUseCase } from '../../application/use-cases/get-reference-data.use-case';
@@ -64,6 +69,7 @@ export class ProfilesController {
     private readonly uploadMyAvatarUseCase: UploadMyAvatarUseCase,
     private readonly deleteMyAvatarUseCase: DeleteMyAvatarUseCase,
     private readonly getUserAvatarUseCase: GetUserAvatarUseCase,
+    private readonly configService: ConfigService<EnvConfig, true>,
   ) {}
 
   @Get('reference-data')
@@ -167,6 +173,44 @@ export class ProfilesController {
       throw new UnauthorizedDomainError('UNAUTHORIZED', 'Authentification requise.');
     }
     await this.deleteMyAvatarUseCase.execute(user.userId);
+  }
+
+  @Public()
+  @Get('avatar/:targetUserId/signed')
+  @ApiOperation({
+    operationId: 'profile_getSignedUserAvatar',
+    summary:
+      'Retourne la photo JPEG signée (floutage R1 conservé) pour affichage dans les notifications push',
+  })
+  async getSignedUserAvatar(
+    @Param('targetUserId', avatarTargetUuidPipe) targetUserId: string,
+    @Query('viewer') viewerUserId: string | undefined,
+    @Query('exp') rawExp: string | undefined,
+    @Query('sig') sig: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    const secret = this.configService.get('JWT_ACCESS_SECRET', { infer: true });
+    const expSec = Number(rawExp);
+    const isValid = verifySignedAvatarSignature({
+      targetUserId,
+      viewerUserId: viewerUserId ?? '',
+      expSec,
+      sig: sig ?? '',
+      secret,
+    });
+    if (!isValid || !viewerUserId) {
+      throw new UnauthorizedDomainError('UNAUTHORIZED', 'Lien photo invalide ou expiré.');
+    }
+
+    const avatar = await this.getUserAvatarUseCase.execute({
+      viewerUserId,
+      targetUserId,
+      format: 'jpeg',
+    });
+    res.setHeader('Content-Type', avatar.mimeType);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Oanyeh-Avatar-Clarity', avatar.clarity);
+    res.status(HttpStatus.OK).send(avatar.data);
   }
 
   @Get('avatar/:targetUserId')

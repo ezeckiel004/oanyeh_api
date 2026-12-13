@@ -44,6 +44,12 @@ describe('Notifications Module Use-Cases (unit)', () => {
       ),
       findActiveUserIds: jest.fn().mockResolvedValue(new Set<string>([ALICE, BOB])),
       areUsersBlocked: jest.fn().mockResolvedValue(false),
+      findChatMessageNotificationContext: jest.fn().mockResolvedValue({
+        senderDisplayName: 'Alice',
+        senderAvatarUrl:
+          'https://oanyeh-api.onrender.com/api/v1/profile/avatar/11111111-1111-4111-8111-111111111111/signed?viewer=22222222-2222-4222-8222-222222222222&exp=2000000000&sig=abcd',
+        messagePreview: 'Coucou ! On se parle ce soir ?',
+      }),
     };
     const pushSender: jest.Mocked<IPushSenderPort> = {
       isConfigured: jest.fn().mockReturnValue(true),
@@ -125,7 +131,7 @@ describe('Notifications Module Use-Cases (unit)', () => {
       }),
     );
 
-    // 2. Chat message pushes ONLY to recipient and NEVER reveals message content (R7)
+    // 2. Chat message pushes WhatsApp-style to recipient (sender name title, message preview, signed avatar URL, tag)
     pushSender.sendToTokens.mockClear();
     await handler.onChatMessageCreated({
       messageId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
@@ -136,14 +142,42 @@ describe('Notifications Module Use-Cases (unit)', () => {
     });
     expect(pushSender.sendToTokens).toHaveBeenCalledTimes(1);
     expect(pushSender.sendToTokens).toHaveBeenCalledWith([TOKEN_BOB], {
-      title: 'Message de Alice',
-      body: 'Vous avez reçu un nouveau message sur OANYEH.',
+      title: 'Alice',
+      body: 'Coucou ! On se parle ce soir ?',
+      imageUrl:
+        'https://oanyeh-api.onrender.com/api/v1/profile/avatar/11111111-1111-4111-8111-111111111111/signed?viewer=22222222-2222-4222-8222-222222222222&exp=2000000000&sig=abcd',
+      tag: `chat:${CONV_ID}`,
+      channelId: 'oanyeh_general',
       data: {
         type: 'CHAT_MESSAGE',
         route: `/conversations/${CONV_ID}`,
         conversationId: CONV_ID,
+        senderId: ALICE,
+        senderName: 'Alice',
+        senderAvatarUrl:
+          'https://oanyeh-api.onrender.com/api/v1/profile/avatar/11111111-1111-4111-8111-111111111111/signed?viewer=22222222-2222-4222-8222-222222222222&exp=2000000000&sig=abcd',
       },
     });
+
+    // Long chat message preview is cleanly truncated to 160 chars with ellipsis
+    pushSender.sendToTokens.mockClear();
+    (contextReader.findChatMessageNotificationContext as jest.Mock).mockResolvedValueOnce({
+      senderDisplayName: 'Alice',
+      senderAvatarUrl: null,
+      messagePreview: `Salut\n  ${'a'.repeat(200)}`,
+    });
+    await handler.onChatMessageCreated({
+      messageId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      conversationId: CONV_ID,
+      senderId: ALICE,
+      recipientId: BOB,
+      createdAt: FIXED_NOW,
+    });
+    const longCall = pushSender.sendToTokens.mock.calls[0][1];
+    expect(longCall.title).toBe('Alice');
+    expect(longCall.body.length).toBeLessThanOrEqual(160);
+    expect(longCall.body.endsWith('…')).toBe(true);
+    expect(longCall.imageUrl).toBeUndefined();
 
     // 3. Intermediate question answer does NOT spam partner; tier completion DOES notify partner (R1)
     pushSender.sendToTokens.mockClear();

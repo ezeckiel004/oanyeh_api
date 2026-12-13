@@ -1,9 +1,21 @@
+import { ConfigService } from '@nestjs/config';
+import { EnvConfig } from '../../../../shared/config/env.schema';
 import { PrismaService } from '../../../../shared/infrastructure/prisma/prisma.service';
+import {
+  resolvePublicApiBaseUrl,
+  signSignedAvatarUrl,
+} from '../../../../shared/infrastructure/security/avatar-url-signature';
 import { normalizeNotificationUuid } from '../../domain/entities/notification-types';
-import { INotificationContextReader } from '../../domain/ports/notification-context-reader.port';
+import {
+  ChatMessageNotificationContext,
+  INotificationContextReader,
+} from '../../domain/ports/notification-context-reader.port';
 
 export class PrismaNotificationContextReader implements INotificationContextReader {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly configService?: ConfigService<EnvConfig, true>,
+  ) {}
 
   async findDisplayNamesByUserIds(userIds: string[]): Promise<Map<string, string>> {
     const normalized = Array.from(new Set(userIds.map(normalizeNotificationUuid)));
@@ -65,5 +77,78 @@ export class PrismaNotificationContextReader implements INotificationContextRead
     });
 
     return Boolean(block);
+  }
+
+  async findChatMessageNotificationContext(
+    rawMessageId: string,
+    rawSenderId: string,
+    rawRecipientId: string,
+  ): Promise<ChatMessageNotificationContext> {
+    const messageId = normalizeNotificationUuid(rawMessageId);
+    const senderId = normalizeNotificationUuid(rawSenderId);
+    const recipientId = normalizeNotificationUuid(rawRecipientId);
+
+    const prismaRecord = this.prisma as unknown as {
+      message?: {
+        findUnique?: (args: unknown) => Promise<{ body?: string } | null>;
+      };
+      userAvatar?: {
+        findUnique?: (args: unknown) => Promise<{ userId?: string } | null>;
+      };
+    };
+
+    const [profile, message, avatar] = await Promise.all([
+      this.prisma.userProfile.findUnique({
+        where: { userId: senderId },
+        select: { displayName: true, avatarUrl: true },
+      }),
+      typeof prismaRecord.message?.findUnique === 'function'
+        ? prismaRecord.message.findUnique({
+            where: { id: messageId },
+            select: { body: true },
+          })
+        : Promise.resolve(null),
+      typeof prismaRecord.userAvatar?.findUnique === 'function'
+        ? prismaRecord.userAvatar.findUnique({
+            where: { userId: senderId },
+            select: { userId: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const senderDisplayName = profile?.displayName?.trim() || null;
+    const messagePreview = typeof message?.body === 'string' ? message.body : null;
+
+    let senderAvatarUrl: string | null = null;
+    if (avatar && this.configService) {
+      const publicBaseUrl = resolvePublicApiBaseUrl(
+        this.configService.get('APP_URL', { infer: true }),
+        process.env.RENDER_EXTERNAL_URL,
+      );
+      const secret = this.configService.get('JWT_ACCESS_SECRET', { infer: true });
+      if (publicBaseUrl && secret) {
+        senderAvatarUrl = signSignedAvatarUrl({
+          baseUrl: publicBaseUrl,
+          targetUserId: senderId,
+          viewerUserId: recipientId,
+          secret,
+        });
+      }
+    } else if (profile?.avatarUrl) {
+      const candidate = profile.avatarUrl.trim();
+      if (
+        candidate.startsWith('https://') &&
+        !candidate.includes('localhost') &&
+        !candidate.includes('127.0.0.1')
+      ) {
+        senderAvatarUrl = candidate;
+      }
+    }
+
+    return {
+      senderDisplayName,
+      senderAvatarUrl,
+      messagePreview,
+    };
   }
 }

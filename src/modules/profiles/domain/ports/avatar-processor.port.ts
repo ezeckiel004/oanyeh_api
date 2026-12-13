@@ -7,4 +7,5 @@ export interface ProcessedAvatarVariants {
 
 export interface IAvatarProcessorPort {
   processAvatar(rawBuffer: Buffer): Promise<ProcessedAvatarVariants>;
+  toNotificationJpeg?(imageBuffer: Buffer): Promise<Buffer>;
 }

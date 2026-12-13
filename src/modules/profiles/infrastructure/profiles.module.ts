@@ -123,8 +123,9 @@ import {
     },
     {
       provide: GetUserAvatarUseCase,
-      inject: [AVATAR_REPOSITORY],
-      useFactory: (avatarRepo: IAvatarRepository) => new GetUserAvatarUseCase(avatarRepo),
+      inject: [AVATAR_REPOSITORY, AVATAR_PROCESSOR_PORT],
+      useFactory: (avatarRepo: IAvatarRepository, avatarProcessor: IAvatarProcessorPort) =>
+        new GetUserAvatarUseCase(avatarRepo, avatarProcessor),
     },
   ],
   exports: [USER_PROFILE_REPOSITORY, PROFILE_CONSENT_REPOSITORY, PROFILE_USER_READER],

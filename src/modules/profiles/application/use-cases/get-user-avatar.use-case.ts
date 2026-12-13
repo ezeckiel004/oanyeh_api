@@ -1,4 +1,5 @@
 import { NotFoundDomainError } from '../../../../shared/domain/domain-error';
+import { IAvatarProcessorPort } from '../../domain/ports/avatar-processor.port';
 import { AvatarClarity, IAvatarRepository } from '../../domain/ports/avatar.repository.port';
 
 export interface GetUserAvatarOutput {
@@ -8,11 +9,15 @@ export interface GetUserAvatarOutput {
 }
 
 export class GetUserAvatarUseCase {
-  constructor(private readonly avatarRepo: IAvatarRepository) {}
+  constructor(
+    private readonly avatarRepo: IAvatarRepository,
+    private readonly avatarProcessor?: IAvatarProcessorPort,
+  ) {}
 
   async execute(input: {
     viewerUserId: string;
     targetUserId: string;
+    format?: 'webp' | 'jpeg';
   }): Promise<GetUserAvatarOutput> {
     const targetUserId = input.targetUserId.trim().toLowerCase();
     const avatar = await this.avatarRepo.findAvatarByUserId(targetUserId);
@@ -25,17 +30,26 @@ export class GetUserAvatarUseCase {
       targetUserId,
     );
 
-    const data =
+    const rawVariant =
       clarity === 'CLEAR'
         ? avatar.clearImageData
         : clarity === 'BLUR_MEDIUM'
           ? avatar.blurMediumData
           : avatar.blurStrongData;
 
+    if (input.format === 'jpeg' && this.avatarProcessor?.toNotificationJpeg) {
+      const jpegData = await this.avatarProcessor.toNotificationJpeg(rawVariant);
+      return {
+        mimeType: 'image/jpeg',
+        clarity,
+        data: jpegData,
+      };
+    }
+
     return {
       mimeType: avatar.mimeType,
       clarity,
-      data,
+      data: rawVariant,
     };
   }
 }

@@ -545,7 +545,7 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
     expect(bobReplyRes.body.replyTo?.messageId).toBe(aliceMessageId);
     expect(bobReplyRes.body.replyTo?.body).toBe(aliceMessageBody);
 
-    // B10 + R7: Match & Chat FCM pushes dispatched discreetly (no message plaintext in push payload)
+    // B10: Match & WhatsApp-style Chat FCM pushes dispatched with sender name & message preview
     await new Promise((resolve) => setImmediate(resolve));
     expect(
       sentPushes.some((p) => p.payload.data.type === 'MATCH_CREATED'),
@@ -556,7 +556,10 @@ describe('OANYEH MVP Cross-Module End-to-End Flow (B1..B9)', () => {
         p.tokens.includes('fcm-bob-e2e-token-1234567890'),
     );
     expect(chatPush).toBeDefined();
-    expect(JSON.stringify(chatPush!.payload)).not.toContain(aliceMessageBody);
+    expect(chatPush!.payload.title).toBe('Alice');
+    expect(chatPush!.payload.body).toBe(aliceMessageBody);
+    expect(chatPush!.payload.tag).toBe(`chat:${conversationId}`);
+    expect(chatPush!.payload.data.route).toBe(`/conversations/${conversationId}`);
 
     // =========================================================================
     // 5. B4 + B5 — PARCOURS & RÉVÉLATION DIFFÉRÉE (R1 & R2)
