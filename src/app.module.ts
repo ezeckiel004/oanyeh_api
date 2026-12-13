@@ -3,6 +3,7 @@ import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import Redis from 'ioredis';
 import { AdminModule } from './modules/admin/infrastructure/admin.module';
@@ -28,6 +29,7 @@ import { SharedModule } from './shared/infrastructure/shared.module';
   imports: [
     SharedModule,
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 120 }]),
+    ...(process.env.NODE_ENV === 'test' ? [] : [ScheduleModule.forRoot()]),
     EventEmitterModule.forRoot(),
     BullModule.forRootAsync({
       inject: [ConfigService, RedisService],
