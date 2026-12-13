@@ -93,9 +93,6 @@ export class PrismaChatAiContextReader implements IChatAiContextReader {
     }));
 
     let humanMessagesSinceLastAi = 0;
-    for (let i = conversation.messages.length - 1; i >= 0; i -= 1) {
-      // conversation.messages is ordered desc (newest at index 0); walk from index 0 forward
-    }
     for (const msg of conversation.messages) {
       if (msg.senderType === 'AI_COMPANION' || msg.senderId === null) {
         break;

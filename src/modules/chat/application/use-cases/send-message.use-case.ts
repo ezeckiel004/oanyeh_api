@@ -19,7 +19,8 @@ import { SendMessageInput, SendMessageOutput } from '../dtos/chat.dtos';
 import { ChatMapper } from '../mappers/chat.mapper';
 import { PostAiCompanionMessageUseCase } from './post-ai-companion-message.use-case';
 
-const OANYEH_MENTION_REGEX = /(?:^|\s)@oanyeh\b/i;
+const OANYEH_TAG_REGEX = /(?:^|[\s([{"'«])@oanyeh\b/i;
+const OANYEH_NAME_REGEX = /\boanyeh\b/i;
 
 export class SendMessageUseCase {
   constructor(
@@ -104,12 +105,15 @@ export class SendMessageUseCase {
       createdAt: view.createdAt,
     });
 
-    if (this.postAiCompanionMessageUseCase && (authorized.conversation.aiCompanionEnabled ?? true)) {
+    if (this.postAiCompanionMessageUseCase) {
       const companionUseCase = this.postAiCompanionMessageUseCase;
-      const isDirectMention = OANYEH_MENTION_REGEX.test(validatedBody.value);
+      const aiEnabled = authorized.conversation.aiCompanionEnabled ?? true;
+      const isExplicitTag = OANYEH_TAG_REGEX.test(validatedBody.value);
+      const isNamedMention = OANYEH_NAME_REGEX.test(validatedBody.value);
       const isReplyToAi = created.replyTo?.senderType === 'AI_COMPANION';
+
       setImmediate(() => {
-        if (isDirectMention || isReplyToAi) {
+        if (isExplicitTag || (aiEnabled && (isNamedMention || isReplyToAi))) {
           const replyContext =
             isReplyToAi && created.replyTo
               ? `[Réponse à ton message précédent : "${created.replyTo.body.slice(0, 160)}"] ${validatedBody.value}`
@@ -119,10 +123,11 @@ export class SendMessageUseCase {
               conversationId,
               promptKind: 'CUSTOM',
               userPrompt: replyContext,
-              requireEnabled: true,
+              requireEnabled: !isExplicitTag,
+              thinkingDelayMs: 1600,
             })
             .catch(() => undefined);
-        } else {
+        } else if (aiEnabled) {
           void companionUseCase.tryGentleNudge(conversationId, now).catch(() => undefined);
         }
       });

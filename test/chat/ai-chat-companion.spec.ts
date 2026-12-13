@@ -12,8 +12,10 @@ import { IChatRealtimePublisher } from '../../src/modules/chat/domain/ports/chat
 import { IChatUnitOfWork } from '../../src/modules/chat/domain/ports/chat-unit-of-work.port';
 import { IConversationRepository } from '../../src/modules/chat/domain/ports/conversation.repository.port';
 import { IMessageRepository } from '../../src/modules/chat/domain/ports/message.repository.port';
+import { LlmChatCompanionAdapter } from '../../src/modules/chat/infrastructure/adapters/llm-chat-companion.adapter';
 import { IClock } from '../../src/shared/domain/ports/clock.port';
 import { IIdGenerator } from '../../src/shared/domain/ports/id-generator.port';
+import { LlmJsonClient } from '../../src/shared/infrastructure/ai/llm-json.client';
 
 describe('Chat AI Companion « Oanyeh » (unit)', () => {
   const USER_A = '11111111-1111-4111-8111-111111111111';
@@ -171,9 +173,9 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
     );
   });
 
-  it('enforces gentle nudge cadence (>= 6 human messages AND >= 5 minutes cooldown)', async () => {
-    // 1) Too few messages (< 6)
-    const fewMsgs = makeMocks(makeAiContext({ humanMessagesSinceLastAi: 5 }));
+  it('enforces active gentle nudge cadence (>= 2 human messages AND >= 25s cooldown) with reflection pause', async () => {
+    // 1) Too few messages (< 2)
+    const fewMsgs = makeMocks(makeAiContext({ humanMessagesSinceLastAi: 1 }));
     await new PostAiCompanionMessageUseCase(
       fewMsgs.contextReader,
       fewMsgs.aiCompanion,
@@ -184,11 +186,11 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
     ).tryGentleNudge(CONV_ID, FIXED_NOW);
     expect(fewMsgs.aiCompanion.generateReply).not.toHaveBeenCalled();
 
-    // 2) Cooldown (< 5 minutes)
+    // 2) Cooldown (< 25 seconds)
     const tooRecent = makeMocks(
       makeAiContext({
-        humanMessagesSinceLastAi: 7,
-        lastAiMessageAt: new Date(FIXED_NOW.getTime() - 2 * 60 * 1000),
+        humanMessagesSinceLastAi: 3,
+        lastAiMessageAt: new Date(FIXED_NOW.getTime() - 10 * 1000),
       }),
     );
     await new PostAiCompanionMessageUseCase(
@@ -201,11 +203,12 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
     ).tryGentleNudge(CONV_ID, FIXED_NOW);
     expect(tooRecent.aiCompanion.generateReply).not.toHaveBeenCalled();
 
-    // 3) Both conditions satisfied -> posts nudge
+    // 3) Both conditions satisfied -> waits reflection pause, re-reads context, and posts nudge
+    const sleepMock = jest.fn().mockResolvedValue(undefined);
     const ready = makeMocks(
       makeAiContext({
-        humanMessagesSinceLastAi: 6,
-        lastAiMessageAt: new Date(FIXED_NOW.getTime() - 6 * 60 * 1000),
+        humanMessagesSinceLastAi: 2,
+        lastAiMessageAt: new Date(FIXED_NOW.getTime() - 30 * 1000),
       }),
     );
     await new PostAiCompanionMessageUseCase(
@@ -215,8 +218,95 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
       ready.realtimePublisher,
       clock,
       idGen,
+      sleepMock,
     ).tryGentleNudge(CONV_ID, FIXED_NOW);
+    expect(sleepMock).toHaveBeenCalledWith(2200);
     expect(ready.aiCompanion.generateReply).toHaveBeenCalledTimes(1);
+  });
+
+  it('LlmChatCompanionAdapter uses real Gemini even without AI_SUMMARY_PROCESSING consent, omitting summaries (R4)', async () => {
+    const llmClient = {
+      isConfigured: true,
+      generateText: jest
+        .fn()
+        .mockResolvedValue('J’aime beaucoup votre enthousiasme sur la cuisine maison ! Qui prépare le meilleur plat ?'),
+    } as unknown as LlmJsonClient;
+
+    const adapter = new LlmChatCompanionAdapter(llmClient);
+    const ctx = makeAiContext({
+      bothConsentedToAi: false,
+      recentMessages: [
+        {
+          senderRole: 'PARTICIPANT_A',
+          body: 'On se tente un risotto ce week-end ?',
+          createdAt: FIXED_NOW,
+        },
+        {
+          senderRole: 'PARTICIPANT_B',
+          body: 'Avec grand plaisir, j’adore ça !',
+          createdAt: FIXED_NOW,
+        },
+      ],
+    });
+
+    const reply = await adapter.generateReply({
+      context: ctx,
+      promptKind: 'GENTLE_NUDGE',
+    });
+
+    expect(reply).toContain('cuisine maison');
+    expect((llmClient.generateText as jest.Mock).mock.calls).toHaveLength(1);
+    const sentPayload = JSON.parse((llmClient.generateText as jest.Mock).mock.calls[0][0].userPrompt);
+    expect(sentPayload.completedSummaries).toEqual([]);
+    expect(sentPayload.latestHumanMessage.text).toBe('Avec grand plaisir, j’adore ça !');
+    expect(sentPayload.recentMessages).toHaveLength(2);
+  });
+
+  it('LlmChatCompanionAdapter includes completedSummaries when both consented and retries once on forbidden verdict term', async () => {
+    const llmClient = {
+      isConfigured: true,
+      generateText: jest
+        .fn()
+        .mockResolvedValueOnce('Attention, ce choix semble incompatible avec vos habitudes.')
+        .mockResolvedValueOnce('Vos deux regards sur les voyages se complètent joliment : quelle destination vous attire le plus ?'),
+    } as unknown as LlmJsonClient;
+
+    const adapter = new LlmChatCompanionAdapter(llmClient);
+    const reply = await adapter.generateReply({
+      context: makeAiContext({ bothConsentedToAi: true }),
+      promptKind: 'CUSTOM',
+      userPrompt: '@Oanyeh tu en penses quoi ?',
+    });
+
+    expect((llmClient.generateText as jest.Mock).mock.calls).toHaveLength(2);
+    expect(reply).toContain('destinations'.slice(0, 11));
+    const sentPayload = JSON.parse((llmClient.generateText as jest.Mock).mock.calls[0][0].userPrompt);
+    expect(sentPayload.completedSummaries).toHaveLength(1);
+  });
+
+  it('LlmChatCompanionAdapter falls back cleanly when unconfigured or on provider error', async () => {
+    const unconfiguredClient = {
+      isConfigured: false,
+      generateText: jest.fn(),
+    } as unknown as LlmJsonClient;
+    const unconfiguredReply = await new LlmChatCompanionAdapter(unconfiguredClient).generateReply({
+      context: makeAiContext({ bothConsentedToAi: true }),
+      promptKind: 'GENTLE_NUDGE',
+    });
+    expect(unconfiguredClient.generateText).not.toHaveBeenCalled();
+    expect(unconfiguredReply.length).toBeGreaterThan(20);
+
+    const failingClient = {
+      isConfigured: true,
+      generateText: jest.fn().mockRejectedValue(new Error('Gemini timeout')),
+    } as unknown as LlmJsonClient;
+    const errorReply = await new LlmChatCompanionAdapter(failingClient).generateReply({
+      context: makeAiContext({ bothConsentedToAi: false }),
+      promptKind: 'CUSTOM',
+      userPrompt: 'Salut @Oanyeh',
+    });
+    expect(failingClient.generateText).toHaveBeenCalledTimes(1);
+    expect(errorReply.length).toBeGreaterThan(20);
   });
 
   it('respects aiCompanionEnabled=false for proactive nudges and updates state via ToggleAiCompanionUseCase', async () => {

@@ -19,6 +19,7 @@ import {
 } from '../../src/shared/events/journey.events';
 import { MatchCreatedEvent } from '../../src/shared/events/matching.events';
 import { SummaryReadyEvent } from '../../src/shared/events/summary.events';
+import { LlmJsonClient } from '../../src/shared/infrastructure/ai/llm-json.client';
 import { PiiRedactingLogger } from '../../src/shared/infrastructure/logging/pii-redacting.logger';
 import { PrismaService } from '../../src/shared/infrastructure/prisma/prisma.service';
 import { RedisService } from '../../src/shared/infrastructure/redis/redis.service';
@@ -127,6 +128,13 @@ describe('Chat Module HTTP + WebSocket Integration (/api/v1/conversations* & /re
       .useValue(redisMock)
       .overrideProvider(CLOCK_PORT)
       .useValue(fixedClock)
+      .overrideProvider(LlmJsonClient)
+      .useValue({
+        provider: 'heuristic',
+        isConfigured: false,
+        generateJson: jest.fn(),
+        generateText: jest.fn(),
+      })
       .overrideProvider(PiiRedactingLogger)
       .useValue(spyLogger)
       .compile();

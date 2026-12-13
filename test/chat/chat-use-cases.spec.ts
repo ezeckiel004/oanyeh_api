@@ -438,6 +438,49 @@ describe('Chat Application Use-Cases (unit)', () => {
       conversationId: CONV_ID,
       promptKind: 'CUSTOM',
       requireEnabled: true,
+      thinkingDelayMs: 1600,
+    });
+
+    // Explicit @Oanyeh tag invokes CUSTOM reply even when proactive mode is paused (requireEnabled: false)
+    (companionStub.execute as jest.Mock).mockClear();
+    mocks.conversationRepo.findAccessContext.mockResolvedValueOnce({
+      conversation: {
+        id: CONV_ID,
+        matchId: MATCH_ID,
+        participantAId: USER_A,
+        participantBId: USER_B,
+        isReadOnly: false,
+        aiCompanionEnabled: false,
+        lastMessageAt: null,
+        createdAt: FIXED_NOW,
+      },
+      matchStatus: 'ACTIVE',
+      isBlockedEitherWay: false,
+      partnerAccountStatus: 'ACTIVE',
+    });
+    mocks.messageRepo.create.mockResolvedValueOnce({
+      id: MSG_ID,
+      conversationId: CONV_ID,
+      senderId: USER_A,
+      senderType: 'USER',
+      replyToMessageId: null,
+      replyTo: null,
+      body: '@Oanyeh donne-nous ton avis sur ce sujet !',
+      readAt: null,
+      createdAt: FIXED_NOW,
+    });
+    await useCase.execute({
+      userId: USER_A,
+      conversationId: CONV_ID,
+      body: '@Oanyeh donne-nous ton avis sur ce sujet !',
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect((companionStub.execute as jest.Mock).mock.calls).toHaveLength(1);
+    expect((companionStub.execute as jest.Mock).mock.calls[0][0]).toMatchObject({
+      conversationId: CONV_ID,
+      promptKind: 'CUSTOM',
+      requireEnabled: false,
+      thinkingDelayMs: 1600,
     });
 
     await expect(
