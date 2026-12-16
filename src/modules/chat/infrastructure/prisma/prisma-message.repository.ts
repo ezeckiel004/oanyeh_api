@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../shared/infrastructure/prisma/prisma.service';
 import {
+  MessageMediaType,
   MessageRecord,
   MessageReplyPreviewRecord,
   MessageSenderType,
@@ -85,6 +86,11 @@ export class PrismaMessageRepository implements IMessageRepository {
         senderId: data.senderId ? normalizeUuid(data.senderId) : null,
         senderType,
         replyToMessageId: data.replyToMessageId ? normalizeUuid(data.replyToMessageId) : null,
+        mediaType: data.mediaType ?? 'TEXT',
+        mediaKey: data.mediaKey ?? null,
+        mediaMimeType: data.mediaMimeType ?? null,
+        mediaSizeBytes: data.mediaSizeBytes ?? null,
+        mediaDurationMs: data.mediaDurationMs ?? null,
         body: data.body,
         createdAt: data.createdAt,
       },
@@ -145,6 +151,11 @@ export class PrismaMessageRepository implements IMessageRepository {
       body: string;
       createdAt: Date;
     } | null;
+    mediaType?: MessageMediaType;
+    mediaKey?: string | null;
+    mediaMimeType?: string | null;
+    mediaSizeBytes?: number | null;
+    mediaDurationMs?: number | null;
     body: string;
     readAt: Date | null;
     createdAt: Date;
@@ -165,6 +176,12 @@ export class PrismaMessageRepository implements IMessageRepository {
       senderType: row.senderType ?? (row.senderId ? 'USER' : 'AI_COMPANION'),
       replyToMessageId: row.replyToMessageId ?? null,
       replyTo,
+      mediaType: row.mediaType ?? 'TEXT',
+      mediaKey: row.mediaKey ?? null,
+      mediaUrl: null,
+      mediaMimeType: row.mediaMimeType ?? null,
+      mediaSizeBytes: row.mediaSizeBytes ?? null,
+      mediaDurationMs: row.mediaDurationMs ?? null,
       body: row.body,
       readAt: row.readAt,
       createdAt: row.createdAt,

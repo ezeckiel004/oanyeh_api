@@ -1,4 +1,9 @@
-import { JourneyStatusType, MatchModeType, MessageSenderType } from '../entities/chat-types';
+import {
+  JourneyStatusType,
+  MatchModeType,
+  MessageMediaType,
+  MessageSenderType,
+} from '../entities/chat-types';
 
 export interface MatchCreatedWsPayload {
   matchId: string;
@@ -69,6 +74,11 @@ export interface MessageCreatedWsPayload {
   senderType?: MessageSenderType;
   replyToMessageId?: string | null;
   replyTo?: MessageReplyPreviewWsPayload | null;
+  mediaType?: MessageMediaType;
+  mediaUrl?: string | null;
+  mediaMimeType?: string | null;
+  mediaSizeBytes?: number | null;
+  mediaDurationMs?: number | null;
   body: string;
   createdAt: string;
 }

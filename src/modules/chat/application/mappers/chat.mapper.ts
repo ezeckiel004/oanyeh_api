@@ -38,7 +38,10 @@ export class ChatMapper {
     };
   }
 
-  static toMessageView(message: MessageRecord): MessageViewOutput {
+  static toMessageView(
+    message: MessageRecord,
+    resolvedMediaUrl?: string | null,
+  ): MessageViewOutput {
     const senderType = message.senderType ?? (message.senderId ? 'USER' : 'AI_COMPANION');
     return {
       messageId: message.id,
@@ -47,6 +50,11 @@ export class ChatMapper {
       senderType,
       replyToMessageId: message.replyToMessageId ?? null,
       replyTo: ChatMapper.toReplyPreview(message.replyTo),
+      mediaType: message.mediaType ?? 'TEXT',
+      mediaUrl: resolvedMediaUrl !== undefined ? resolvedMediaUrl : (message.mediaUrl ?? null),
+      mediaMimeType: message.mediaMimeType ?? null,
+      mediaSizeBytes: message.mediaSizeBytes ?? null,
+      mediaDurationMs: message.mediaDurationMs ?? null,
       body: message.body,
       readAt: message.readAt ? message.readAt.toISOString() : null,
       createdAt: message.createdAt.toISOString(),
@@ -83,6 +91,7 @@ export class ChatMapper {
     row: ConversationListRow,
     callerCoordinates: CoordinatesSnapshot | null,
     nowUtc: Date,
+    resolvedLastMessageMediaUrl?: string | null,
   ): ConversationListItemOutput {
     return {
       conversationId: row.conversation.id,
@@ -90,7 +99,9 @@ export class ChatMapper {
       isReadOnly: row.conversation.isReadOnly,
       aiCompanionEnabled: row.conversation.aiCompanionEnabled ?? true,
       unreadCount: row.unreadCount,
-      lastMessage: row.lastMessage ? ChatMapper.toMessageView(row.lastMessage) : null,
+      lastMessage: row.lastMessage
+        ? ChatMapper.toMessageView(row.lastMessage, resolvedLastMessageMediaUrl)
+        : null,
       lastMessageAt: row.conversation.lastMessageAt
         ? row.conversation.lastMessageAt.toISOString()
         : null,

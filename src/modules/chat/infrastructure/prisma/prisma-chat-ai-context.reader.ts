@@ -2,6 +2,7 @@ import { PrismaService } from '../../../../shared/infrastructure/prisma/prisma.s
 import {
   ChatAiContextData,
   ChatAiMessageSample,
+  ChatAiTierHighlight,
   IChatAiContextReader,
 } from '../../domain/ports/chat-ai-context-reader.port';
 import { normalizeUuid } from '../../domain/value-objects/uuid.vo';
@@ -19,9 +20,34 @@ export class PrismaChatAiContextReader implements IChatAiContextReader {
           include: {
             journey: {
               include: {
+                // R1 invariant: ONLY COMPLETED tiers are loaded (never IN_PROGRESS or LOCKED).
                 tiers: {
                   where: { status: 'COMPLETED' },
-                  select: { tierNumber: true },
+                  orderBy: { tierNumber: 'desc' },
+                  include: {
+                    questions: {
+                      orderBy: { orderIndex: 'asc' },
+                      take: 10,
+                      include: {
+                        question: {
+                          include: {
+                            variants: {
+                              include: {
+                                options: true,
+                              },
+                            },
+                          },
+                        },
+                        answers: {
+                          select: {
+                            authorUserId: true,
+                            selectedOptionKey: true,
+                            textResponse: true,
+                          },
+                        },
+                      },
+                    },
+                  },
                 },
                 summaries: {
                   where: {
@@ -101,6 +127,10 @@ export class PrismaChatAiContextReader implements IChatAiContextReader {
     }
 
     const journey = conversation.match.journey;
+    const completedTiers = (journey?.tiers ?? []).filter((tier) => {
+      const status = (tier as { status?: string }).status;
+      return status === undefined || status === 'COMPLETED';
+    });
     const completedSummaries = (journey?.summaries ?? [])
       .slice()
       .sort((a, b) => a.tierNumber - b.tierNumber)
@@ -112,6 +142,13 @@ export class PrismaChatAiContextReader implements IChatAiContextReader {
         topicsToExplore: [...sum.topicsToExplore],
         convergencePercentage: sum.convergencePercentage,
       }));
+
+    const latestCompletedTierHighlights = extractLatestCompletedTierHighlights(
+      completedTiers,
+      journey?.faithMode,
+      conversation.participantAId,
+      conversation.participantBId,
+    );
 
     return {
       conversationId: conversation.id,
@@ -126,9 +163,10 @@ export class PrismaChatAiContextReader implements IChatAiContextReader {
       humanMessagesSinceLastAi,
       totalMessagesCount: conversation._count.messages,
       bothConsentedToAi,
-      completedTiersCount: journey?.tiers.length ?? 0,
+      completedTiersCount: completedTiers.length,
       totalTiers: journey?.totalTiers ?? 30,
       completedSummaries,
+      latestCompletedTierHighlights,
       recentMessages,
     };
   }
@@ -168,4 +206,96 @@ export class PrismaChatAiContextReader implements IChatAiContextReader {
       },
     });
   }
+}
+
+interface CompletedTierLike {
+  tierNumber: number;
+  questions?: Array<{
+    question?: {
+      variants?: Array<{
+        faithMode?: string;
+        promptText?: string;
+        options?: Array<{ optionKey: string; label: string }>;
+      }>;
+    };
+    answers?: Array<{
+      authorUserId: string;
+      selectedOptionKey: string | null;
+      textResponse: string | null;
+    }>;
+  }>;
+}
+
+function extractLatestCompletedTierHighlights(
+  completedTiers: readonly CompletedTierLike[],
+  faithMode: string | undefined,
+  participantAId: string,
+  participantBId: string,
+): ChatAiTierHighlight[] {
+  if (completedTiers.length === 0) {
+    return [];
+  }
+
+  const latestTier = [...completedTiers].sort((a, b) => b.tierNumber - a.tierNumber)[0];
+  const questions = latestTier?.questions ?? [];
+  if (questions.length === 0) {
+    return [];
+  }
+
+  const normA = normalizeUuid(participantAId);
+  const normB = normalizeUuid(participantBId);
+  const highlights: ChatAiTierHighlight[] = [];
+
+  for (const jq of questions.slice(0, 10)) {
+    const variants = jq.question?.variants ?? [];
+    const variant = variants.find((v) => v.faithMode === faithMode) ?? variants[0];
+    const promptText = typeof variant?.promptText === 'string' ? variant.promptText.trim() : '';
+    if (!promptText) {
+      continue;
+    }
+
+    const optionLabels = new Map((variant?.options ?? []).map((o) => [o.optionKey, o.label]));
+    const answers = jq.answers ?? [];
+    const ansA = answers.find((a) => normalizeUuid(a.authorUserId) === normA);
+    const ansB = answers.find((a) => normalizeUuid(a.authorUserId) === normB);
+
+    const aligned = Boolean(
+      ansA?.selectedOptionKey &&
+        ansB?.selectedOptionKey &&
+        ansA.selectedOptionKey === ansB.selectedOptionKey,
+    );
+
+    highlights.push({
+      tierNumber: latestTier.tierNumber,
+      promptText: scrubPii(promptText).slice(0, 240),
+      answerA: formatHighlightAnswer(ansA, optionLabels),
+      answerB: formatHighlightAnswer(ansB, optionLabels),
+      aligned,
+    });
+  }
+
+  return highlights;
+}
+
+function formatHighlightAnswer(
+  answer: { selectedOptionKey: string | null; textResponse: string | null } | undefined,
+  optionLabels: Map<string, string>,
+): string {
+  if (!answer) {
+    return '(non répondu)';
+  }
+  const parts: string[] = [];
+  if (answer.selectedOptionKey) {
+    parts.push(optionLabels.get(answer.selectedOptionKey) ?? answer.selectedOptionKey);
+  }
+  if (answer.textResponse && answer.textResponse.trim().length > 0) {
+    parts.push(scrubPii(answer.textResponse.trim()).slice(0, 220));
+  }
+  return parts.join(' — ') || '(non répondu)';
+}
+
+function scrubPii(value: string): string {
+  return value
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
+    .replace(/(?:\+?\d[\d\s().-]{7,}\d)/g, '[numéro]');
 }

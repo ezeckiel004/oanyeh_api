@@ -14,7 +14,10 @@ import {
   PushNotificationPayload,
 } from '../../domain/entities/notification-types';
 import { IDevicePushTokenRepository } from '../../domain/ports/device-push-token.repository.port';
-import { INotificationContextReader } from '../../domain/ports/notification-context-reader.port';
+import {
+  ChatNotificationMediaType,
+  INotificationContextReader,
+} from '../../domain/ports/notification-context-reader.port';
 import { IPushSenderPort } from '../../domain/ports/push-sender.port';
 
 export class HandlePushDomainEventsUseCase {
@@ -125,7 +128,11 @@ export class HandlePushDomainEventsUseCase {
       senderName = names.get(senderId) ?? null;
     }
 
-    const body = formatMessagePreview(chatContext?.messagePreview);
+    const body = formatMessagePreview(
+      chatContext?.messagePreview,
+      chatContext?.mediaType,
+      chatContext?.mediaDurationMs,
+    );
     const senderAvatarUrl = chatContext?.senderAvatarUrl?.trim() || undefined;
     const tag = `chat:${conversationId}`;
 
@@ -285,13 +292,51 @@ export class HandlePushDomainEventsUseCase {
 
 const CHAT_PREVIEW_MAX_LENGTH = 160;
 
-function formatMessagePreview(rawPreview?: string | null): string {
+function truncateChatPreview(text: string): string {
+  if (text.length <= CHAT_PREVIEW_MAX_LENGTH) {
+    return text;
+  }
+  return `${text.slice(0, CHAT_PREVIEW_MAX_LENGTH - 1).trimEnd()}…`;
+}
+
+function formatAudioDuration(durationMs?: number | null): string | null {
+  if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs <= 0) {
+    return null;
+  }
+  const totalSeconds = Math.max(1, Math.round(durationMs / 1000));
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = String(totalSeconds % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
+function formatMessagePreview(
+  rawPreview?: string | null,
+  mediaType?: ChatNotificationMediaType,
+  mediaDurationMs?: number | null,
+): string {
   const collapsed = (rawPreview ?? '').replace(/\s+/g, ' ').trim();
+
+  if (mediaType === 'AUDIO') {
+    const formattedDuration = formatAudioDuration(mediaDurationMs);
+    return formattedDuration ? `🎤 Message vocal (${formattedDuration})` : '🎤 Message vocal';
+  }
+
+  if (mediaType === 'IMAGE') {
+    if (collapsed.length === 0 || collapsed === '📷 Photo') {
+      return '📷 Photo';
+    }
+    return truncateChatPreview(`📷 ${collapsed}`);
+  }
+
+  if (mediaType === 'VIDEO') {
+    if (collapsed.length === 0 || collapsed === '🎬 Vidéo') {
+      return '🎬 Vidéo';
+    }
+    return truncateChatPreview(`🎬 ${collapsed}`);
+  }
+
   if (collapsed.length === 0) {
     return 'Nouveau message';
   }
-  if (collapsed.length <= CHAT_PREVIEW_MAX_LENGTH) {
-    return collapsed;
-  }
-  return `${collapsed.slice(0, CHAT_PREVIEW_MAX_LENGTH - 1).trimEnd()}…`;
+  return truncateChatPreview(collapsed);
 }

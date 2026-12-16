@@ -203,7 +203,7 @@ describe('JourneyChapters, DailyTierLimitPolicy & AdaptiveTierGeneration', () =>
     );
   });
 
-  it('LlmTierQuestionGeneratorAdapter falls back cleanly to 10 dual-variant French questions when external AI is disabled or unconfigured', async () => {
+  it('LlmTierQuestionGeneratorAdapter falls back cleanly to 10 dual-variant French questions when unconfigured', async () => {
     const llmStub = {
       isConfigured: false,
       generateJson: jest.fn(),
@@ -231,5 +231,199 @@ describe('JourneyChapters, DailyTierLimitPolicy & AdaptiveTierGeneration', () =>
       expect(q.withoutFaith.promptText.length).toBeGreaterThan(5);
     }
     expect(llmStub.generateJson).not.toHaveBeenCalled();
+  });
+
+  it('LlmTierQuestionGeneratorAdapter calls Gemini even when allowExternalAi is false, adapts to completedHistory, and logs success', async () => {
+    const rawQuestions = Array.from({ length: 10 }, (_, idx) => {
+      const isOpen = idx >= 8;
+      return {
+        category: idx < 3 ? 'HUMOR_AND_FUN' : idx < 6 ? 'SCENARIOS_AND_DILEMMAS' : 'DAILY_LIFE',
+        questionType: isOpen ? 'OPEN_TEXT' : 'CHOICE_WITH_NOTE',
+        withFaith: {
+          promptText: `Question spirituelle adaptée #${idx + 1} sur vos réponses`,
+          helperText: null,
+          options: isOpen
+            ? []
+            : [
+                { optionKey: 'OPT_1', label: 'Plutôt d’accord', orderIndex: 1 },
+                { optionKey: 'OPT_2', label: 'On nuance', orderIndex: 2 },
+                { optionKey: 'OPT_3', label: 'Pas du tout', orderIndex: 3 },
+              ],
+        },
+        withoutFaith: {
+          promptText: `Question adaptée #${idx + 1} sur vos réponses`,
+          helperText: null,
+          options: isOpen
+            ? []
+            : [
+                { optionKey: 'OPT_1', label: 'Plutôt d’accord', orderIndex: 1 },
+                { optionKey: 'OPT_2', label: 'On nuance', orderIndex: 2 },
+                { optionKey: 'OPT_3', label: 'Pas du tout', orderIndex: 3 },
+              ],
+        },
+      };
+    });
+
+    const llmStub = {
+      isConfigured: true,
+      generateJson: jest.fn().mockResolvedValue({ questions: rawQuestions }),
+    } as unknown as LlmJsonClient;
+    const loggerStub = {
+      log: jest.fn(),
+      warn: jest.fn(),
+    };
+
+    const adapter = new LlmTierQuestionGeneratorAdapter(llmStub, loggerStub as never);
+    const result = await adapter.generateQuestionsForTier(
+      {
+        journeyId: JOURNEY_ID,
+        targetTierNumber: 2,
+        mode: 'DATING',
+        faithMode: 'WITHOUT_FAITH',
+        chapter: JourneyChapterPolicy.getChapterForTier(2),
+        previousTiers: [
+          {
+            tierNumber: 1,
+            summaryText: 'Un duo joueur qui diverge sur le rythme du dimanche.',
+            pairs: [
+              {
+                category: 'DAILY_LIFE',
+                promptText: 'Votre dimanche matin idéal ?',
+                participantAAnswer: 'Grasse matinée et café',
+                participantBAnswer: 'Footing à 7h puis marché',
+              },
+            ],
+          },
+        ],
+        existingPromptTexts: ['Votre dimanche matin idéal ?'],
+        questionsCount: 10,
+      },
+      false,
+    );
+
+    expect(result.usedAi).toBe(true);
+    expect(result.questions).toHaveLength(10);
+    expect(llmStub.generateJson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        temperature: 0.78,
+        maxOutputTokens: 8192,
+        timeoutMs: 35000,
+      }),
+    );
+    const callArgs = (llmStub.generateJson as jest.Mock).mock.calls[0][0];
+    const parsedUserPrompt = JSON.parse(callArgs.userPrompt);
+    expect(parsedUserPrompt.completedHistory).toHaveLength(1);
+    expect(parsedUserPrompt.completedHistory[0].pairs[0].participantAAnswer).toBe(
+      'Grasse matinée et café',
+    );
+    expect(loggerStub.log).toHaveBeenCalledWith(
+      {
+        event: 'journey.ai_questions_generated',
+        tierNumber: 2,
+        count: 10,
+        historyTiersCount: 1,
+      },
+      LlmTierQuestionGeneratorAdapter.name,
+    );
+  });
+
+  it('LlmTierQuestionGeneratorAdapter retries once on empty output or error before falling back', async () => {
+    const validRaw = Array.from({ length: 10 }, (_, idx) => ({
+      category: 'HUMOR_AND_FUN',
+      questionType: idx >= 8 ? 'OPEN_TEXT' : 'SINGLE_CHOICE',
+      withFaith: {
+        promptText: `Question foi retry #${idx + 1}`,
+        helperText: null,
+        options:
+          idx >= 8
+            ? []
+            : [
+                { optionKey: 'OPT_1', label: 'Option A', orderIndex: 1 },
+                { optionKey: 'OPT_2', label: 'Option B', orderIndex: 2 },
+              ],
+      },
+      withoutFaith: {
+        promptText: `Question sans foi retry #${idx + 1}`,
+        helperText: null,
+        options:
+          idx >= 8
+            ? []
+            : [
+                { optionKey: 'OPT_1', label: 'Option A', orderIndex: 1 },
+                { optionKey: 'OPT_2', label: 'Option B', orderIndex: 2 },
+              ],
+      },
+    }));
+
+    // Case A: first call throws, second succeeds
+    const retryAfterErrorLlm = {
+      isConfigured: true,
+      generateJson: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('Transient Gemini 503'))
+        .mockResolvedValueOnce({ questions: validRaw }),
+    } as unknown as LlmJsonClient;
+    const resAfterError = await new LlmTierQuestionGeneratorAdapter(retryAfterErrorLlm).generateQuestionsForTier(
+      {
+        journeyId: JOURNEY_ID,
+        targetTierNumber: 3,
+        mode: 'DATING',
+        faithMode: 'WITHOUT_FAITH',
+        chapter: JourneyChapterPolicy.getChapterForTier(3),
+        previousTiers: [],
+        existingPromptTexts: [],
+        questionsCount: 10,
+      },
+      false,
+    );
+    expect(retryAfterErrorLlm.generateJson).toHaveBeenCalledTimes(2);
+    expect(resAfterError.usedAi).toBe(true);
+    expect(resAfterError.questions).toHaveLength(10);
+
+    // Case B: first returns empty questions, second returns valid questions
+    const retryAfterEmptyLlm = {
+      isConfigured: true,
+      generateJson: jest
+        .fn()
+        .mockResolvedValueOnce({ questions: [] })
+        .mockResolvedValueOnce({ questions: validRaw }),
+    } as unknown as LlmJsonClient;
+    const resAfterEmpty = await new LlmTierQuestionGeneratorAdapter(retryAfterEmptyLlm).generateQuestionsForTier(
+      {
+        journeyId: JOURNEY_ID,
+        targetTierNumber: 3,
+        mode: 'DATING',
+        faithMode: 'WITHOUT_FAITH',
+        chapter: JourneyChapterPolicy.getChapterForTier(3),
+        previousTiers: [],
+        existingPromptTexts: [],
+        questionsCount: 10,
+      },
+      true,
+    );
+    expect(retryAfterEmptyLlm.generateJson).toHaveBeenCalledTimes(2);
+    expect(resAfterEmpty.usedAi).toBe(true);
+
+    // Case C: both calls fail -> falls back to FallbackTierQuestionBank
+    const doubleFailLlm = {
+      isConfigured: true,
+      generateJson: jest.fn().mockRejectedValue(new Error('Persistent failure')),
+    } as unknown as LlmJsonClient;
+    const resFallback = await new LlmTierQuestionGeneratorAdapter(doubleFailLlm).generateQuestionsForTier(
+      {
+        journeyId: JOURNEY_ID,
+        targetTierNumber: 3,
+        mode: 'DATING',
+        faithMode: 'WITHOUT_FAITH',
+        chapter: JourneyChapterPolicy.getChapterForTier(3),
+        previousTiers: [],
+        existingPromptTexts: [],
+        questionsCount: 10,
+      },
+      true,
+    );
+    expect(doubleFailLlm.generateJson).toHaveBeenCalledTimes(2);
+    expect(resFallback.usedAi).toBe(false);
+    expect(resFallback.questions).toHaveLength(10);
   });
 });

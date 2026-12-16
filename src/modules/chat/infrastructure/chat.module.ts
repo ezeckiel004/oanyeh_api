@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { EnvConfig } from '../../../shared/config/env.schema';
 import { CLOCK_PORT, IClock } from '../../../shared/domain/ports/clock.port';
 import {
   DOMAIN_EVENT_BUS,
@@ -16,6 +18,7 @@ import { ListConversationsUseCase } from '../application/use-cases/list-conversa
 import { ListMessagesUseCase } from '../application/use-cases/list-messages.use-case';
 import { MarkMessagesReadUseCase } from '../application/use-cases/mark-messages-read.use-case';
 import { PostAiCompanionMessageUseCase } from '../application/use-cases/post-ai-companion-message.use-case';
+import { SendMediaMessageUseCase } from '../application/use-cases/send-media-message.use-case';
 import { SendMessageUseCase } from '../application/use-cases/send-message.use-case';
 import { ToggleAiCompanionUseCase } from '../application/use-cases/toggle-ai-companion.use-case';
 import { TriggerAiChatPromptUseCase } from '../application/use-cases/trigger-ai-chat-prompt.use-case';
@@ -24,6 +27,7 @@ import { IAiChatCompanionPort } from '../domain/ports/ai-chat-companion.port';
 import { IChatAiContextReader } from '../domain/ports/chat-ai-context-reader.port';
 import { IChatJourneyReader } from '../domain/ports/chat-journey-reader.port';
 import { IChatMatchContextReader } from '../domain/ports/chat-match-context-reader.port';
+import { IChatMediaStoragePort } from '../domain/ports/chat-media-storage.port';
 import { IChatRateLimiter } from '../domain/ports/chat-rate-limiter.port';
 import { IChatRealtimePublisher } from '../domain/ports/chat-realtime-publisher.port';
 import { IChatUnitOfWork } from '../domain/ports/chat-unit-of-work.port';
@@ -33,6 +37,7 @@ import { IMessageRepository } from '../domain/ports/message.repository.port';
 import { ChatController } from '../presentation/controllers/chat.controller';
 import { RealtimeGateway } from '../presentation/gateways/realtime.gateway';
 import { LlmChatCompanionAdapter } from './adapters/llm-chat-companion.adapter';
+import { R2ChatMediaStorageAdapter } from './adapters/r2-chat-media-storage.adapter';
 import { RedisChatRateLimiterAdapter } from './adapters/redis-chat-rate-limiter.adapter';
 import { SocketIoRealtimePublisherAdapter } from './adapters/socket-io-realtime-publisher.adapter';
 import {
@@ -40,6 +45,7 @@ import {
   CHAT_AI_CONTEXT_READER,
   CHAT_JOURNEY_READER,
   CHAT_MATCH_CONTEXT_READER,
+  CHAT_MEDIA_STORAGE,
   CHAT_RATE_LIMITER,
   CHAT_REALTIME_NAMESPACE_REGISTRY,
   CHAT_REALTIME_PUBLISHER,
@@ -107,6 +113,12 @@ import { ChatDomainEventListener } from './processors/chat-domain-event.listener
       useFactory: (redisService: RedisService) => new RedisChatRateLimiterAdapter(redisService),
     },
     {
+      provide: CHAT_MEDIA_STORAGE,
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService<EnvConfig, true>) =>
+        new R2ChatMediaStorageAdapter(configService),
+    },
+    {
       provide: SocketIoRealtimePublisherAdapter,
       useFactory: () => new SocketIoRealtimePublisherAdapter(),
     },
@@ -120,15 +132,21 @@ import { ChatDomainEventListener } from './processors/chat-domain-event.listener
     },
     {
       provide: ListConversationsUseCase,
-      inject: [CONVERSATION_REPOSITORY, CLOCK_PORT],
-      useFactory: (conversationRepo: IConversationRepository, clock: IClock) =>
-        new ListConversationsUseCase(conversationRepo, clock),
+      inject: [CONVERSATION_REPOSITORY, CLOCK_PORT, CHAT_MEDIA_STORAGE],
+      useFactory: (
+        conversationRepo: IConversationRepository,
+        clock: IClock,
+        mediaStorage: IChatMediaStoragePort,
+      ) => new ListConversationsUseCase(conversationRepo, clock, mediaStorage),
     },
     {
       provide: ListMessagesUseCase,
-      inject: [CONVERSATION_REPOSITORY, MESSAGE_REPOSITORY],
-      useFactory: (conversationRepo: IConversationRepository, messageRepo: IMessageRepository) =>
-        new ListMessagesUseCase(conversationRepo, messageRepo),
+      inject: [CONVERSATION_REPOSITORY, MESSAGE_REPOSITORY, CHAT_MEDIA_STORAGE],
+      useFactory: (
+        conversationRepo: IConversationRepository,
+        messageRepo: IMessageRepository,
+        mediaStorage: IChatMediaStoragePort,
+      ) => new ListMessagesUseCase(conversationRepo, messageRepo, mediaStorage),
     },
     {
       provide: PostAiCompanionMessageUseCase,
@@ -217,6 +235,39 @@ import { ChatDomainEventListener } from './processors/chat-domain-event.listener
           clock,
           idGenerator,
           postAiCompanionMessageUseCase,
+        ),
+    },
+    {
+      provide: SendMediaMessageUseCase,
+      inject: [
+        CONVERSATION_REPOSITORY,
+        CHAT_UNIT_OF_WORK,
+        CHAT_RATE_LIMITER,
+        CHAT_MEDIA_STORAGE,
+        DOMAIN_EVENT_BUS,
+        CHAT_REALTIME_PUBLISHER,
+        CLOCK_PORT,
+        ID_GENERATOR,
+      ],
+      useFactory: (
+        conversationRepo: IConversationRepository,
+        unitOfWork: IChatUnitOfWork,
+        rateLimiter: IChatRateLimiter,
+        mediaStorage: IChatMediaStoragePort,
+        eventBus: IDomainEventBus,
+        realtimePublisher: IChatRealtimePublisher,
+        clock: IClock,
+        idGenerator: IIdGenerator,
+      ) =>
+        new SendMediaMessageUseCase(
+          conversationRepo,
+          unitOfWork,
+          rateLimiter,
+          mediaStorage,
+          eventBus,
+          realtimePublisher,
+          clock,
+          idGenerator,
         ),
     },
     {

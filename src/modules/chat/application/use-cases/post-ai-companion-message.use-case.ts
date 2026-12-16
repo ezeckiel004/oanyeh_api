@@ -21,8 +21,8 @@ export interface PostAiCompanionMessageInput {
   thinkingDelayMs?: number;
 }
 
-const GENTLE_NUDGE_MIN_HUMAN_MESSAGES = 2;
-const GENTLE_NUDGE_MIN_INTERVAL_MS = 25 * 1000;
+const GENTLE_NUDGE_MIN_HUMAN_MESSAGES = 8;
+const GENTLE_NUDGE_MIN_INTERVAL_MS = 15 * 60 * 1000;
 const GENTLE_NUDGE_REFLECTION_PAUSE_MS = 2200;
 
 function defaultThinkingSleep(ms: number): Promise<void> {

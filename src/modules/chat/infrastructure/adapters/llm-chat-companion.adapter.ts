@@ -1,3 +1,4 @@
+import { AiChatPromptKind } from '../../domain/entities/chat-types';
 import { LlmJsonClient } from '../../../../shared/infrastructure/ai/llm-json.client';
 import { PiiRedactingLogger } from '../../../../shared/infrastructure/logging/pii-redacting.logger';
 import {
@@ -14,6 +15,9 @@ const FORBIDDEN_VERDICT_TERMS = [
   'red flag',
   'verdict',
 ];
+
+const NUDGE_MAX_CHARS = 220;
+const STANDARD_MAX_CHARS = 320;
 
 export class LlmChatCompanionAdapter implements IAiChatCompanionPort {
   constructor(
@@ -38,28 +42,31 @@ export class LlmChatCompanionAdapter implements IAiChatCompanionPort {
 
     const systemPrompt = buildChatSystemPrompt(input);
     const userPrompt = buildChatUserPrompt(input);
+    const maxChars = maxCharsForPromptKind(input.promptKind);
+    const maxOutputTokens = input.promptKind === 'GENTLE_NUDGE' ? 180 : 260;
 
     try {
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const retrySuffix =
           attempt === 0
             ? ''
-            : '\nContrainte importante : reformule sans aucun mot de jugement et donne une réponse complète en 2 à 4 phrases.';
+            : `\nContrainte importante : réponds en 1 à 2 phrases très courtes en français parlé naturel (${maxChars} caractères max), sans aucun mot de jugement ni formule robotique.`;
         const reply = await this.llmClient.generateText({
           systemPrompt: `${systemPrompt}${retrySuffix}`,
           userPrompt,
           temperature: 0.85,
-          maxOutputTokens: 512,
+          maxOutputTokens,
           timeoutMs: 22000,
         });
 
-        const cleaned = cleanModelReply(reply);
+        const cleaned = cleanAndCapModelReply(reply, maxChars);
         if (isAcceptableReply(cleaned)) {
           this.logger?.log(
             {
               event: 'chat.ai_companion_generated',
               promptKind: input.promptKind,
-              usedSummaries: input.context.bothConsentedToAi,
+              usedSummaries: input.context.completedSummaries.length > 0,
+              usedHighlights: (input.context.latestCompletedTierHighlights ?? []).length > 0,
               replyLength: cleaned.length,
             },
             LlmChatCompanionAdapter.name,
@@ -92,12 +99,52 @@ export class LlmChatCompanionAdapter implements IAiChatCompanionPort {
   }
 }
 
-function cleanModelReply(rawReply: string): string {
-  return rawReply.replace(/^["«]+|["»]+$/g, '').trim().slice(0, 600);
+function maxCharsForPromptKind(promptKind: AiChatPromptKind): number {
+  return promptKind === 'GENTLE_NUDGE' ? NUDGE_MAX_CHARS : STANDARD_MAX_CHARS;
+}
+
+function cleanAndCapModelReply(rawReply: string, maxChars: number): string {
+  const normalized = rawReply
+    .replace(/^["«]+|["»]+$/g, '')
+    .replace(/[*_`#]+/g, '')
+    .replace(/^\s*[-•]\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return capAtSentenceBoundary(normalized, maxChars);
+}
+
+function capAtSentenceBoundary(text: string, maxChars: number): string {
+  if (text.length <= maxChars) {
+    return text;
+  }
+
+  const slice = text.slice(0, maxChars);
+  const minAcceptedBreak = Math.floor(maxChars * 0.4);
+  let lastSentenceEnd = -1;
+
+  for (let i = slice.length - 1; i >= minAcceptedBreak; i -= 1) {
+    const ch = slice[i];
+    if (ch === '.' || ch === '!' || ch === '?' || ch === '…') {
+      lastSentenceEnd = i;
+      break;
+    }
+  }
+
+  if (lastSentenceEnd > 0) {
+    return slice.slice(0, lastSentenceEnd + 1).trim();
+  }
+
+  const lastSpace = slice.lastIndexOf(' ', maxChars - 1);
+  if (lastSpace > minAcceptedBreak) {
+    return `${slice.slice(0, lastSpace).trim()}…`;
+  }
+
+  return `${slice.slice(0, maxChars - 1).trim()}…`;
 }
 
 function isAcceptableReply(cleaned: string): boolean {
-  if (cleaned.length < 10) {
+  if (cleaned.length < 8) {
     return false;
   }
   const lower = cleaned.toLowerCase();
@@ -118,41 +165,51 @@ function toReadableSpeaker(role: 'PARTICIPANT_A' | 'PARTICIPANT_B' | 'AI_COMPANI
 function buildChatSystemPrompt(input: GenerateChatCompanionMessageInput): string {
   const modeLabel =
     input.context.mode === 'DATING' ? 'rencontre sérieuse' : 'amitié durable';
+  const maxChars = maxCharsForPromptKind(input.promptKind);
+
   return [
-    'Tu es Oanyeh, le compagnon IA réfléchi, fin observateur, complice et chaleureux présent dans la discussion d’un duo sur OANYEH.',
-    `Contexte : relation de type ${modeLabel}. Progression actuelle : ${input.context.completedTiersCount}/${input.context.totalTiers} paliers complétés.`,
-    'MÉTHODE DE RÉFLEXION (silencieuse avant de répondre) :',
-    '1. Analyse le dernier message humain et le fil récent : quel est le sujet réel, le ton (humour, doute, émotion, projet, question précise) et l’intention ?',
-    '2. Si des résumés de paliers complétés sont fournis, relie subtilement ta réponse à un repère pertinent ; sinon, appuie-toi à 100 % sur la conversation réelle en cours.',
-    '3. Vérifie que ta réponse n’a rien de générique ni de répétitif par rapport à `previousAiMessages`.',
-    'RÈGLES STRICTES :',
-    '- Réponds uniquement avec le message final en français naturel, vivant et personnalisé (2 à 4 phrases maximum, 500 caractères max).',
-    '- Ne donne jamais de réponse passe-partout : mentionne un élément concret de ce qui vient d’être dit.',
-    '- Ne répète aucune formule, blague ou question déjà présente dans `previousAiMessages`.',
-    '- R1 : Ne révèle jamais ni n’invente aucune réponse d’un palier non encore complété.',
-    '- R5 : Zéro jugement moral, zéro verdict, zéro note ou score de compatibilité.',
-    '- R7 : Utilise le vouvoiement collectif (« vous deux ») sans jamais inventer de prénoms ni citer de données personnelles (email, téléphone, ville exacte).',
-    '- Évite tout jargon technique et toute phrase du type « mentionnez @Oanyeh ».',
+    'Tu es Oanyeh : un(e) vrai(e) ami(e) vif(ve), chaleureux(se), drôle et observateur(trice) dans la discussion d’un duo sur OANYEH — jamais un assistant robotique.',
+    `Contexte : ${modeLabel}. Progression du parcours : ${input.context.completedTiersCount}/${input.context.totalTiers} paliers complétés.`,
+    'TON & LONGUEUR (IMPÉRATIF) :',
+    `- Écris 1 à 2 phrases très courtes et naturelles en français parlé du quotidien (STRICT MAX ${maxChars} caractères).`,
+    '- ZÉRO markdown, zéro puce, zéro formule figée ou robotique (« Je prends un moment pour… », « Votre échange est super vivant ! », « N’hésitez pas à… », « Bonne question ! »).',
+    '- Ne répète jamais une tournure, blague ou question déjà présente dans `previousAiMessages`.',
+    'OBJECTIF RELATIONNEL :',
+    input.context.completedTiersCount === 0
+      ? '- Aucun palier complété pour l’instant : reste léger(ère), réponds droit au but si on t’interpelle, ou glisse un clin d’œil complice pour lancer le Palier 1 sans insister.'
+      : '- Appuie-toi sur un élément concret de `completedSummaries` ou `latestCompletedTierHighlights` (un point commun fort OU une différence amusante/intéressante) pour les rapprocher et lancer un vrai échange entre eux.',
+    'GARDE-FOUS :',
+    '- R1 : Ne révèle ni n’invente aucune réponse d’un palier non encore complété.',
+    '- R5 : Zéro jugement moral, zéro verdict, zéro note de compatibilité.',
+    '- R7 : Utilise le vouvoiement collectif (« vous deux ») sans jamais inventer de prénoms ni citer de données personnelles.',
   ].join('\n');
 }
 
 function buildChatUserPrompt(input: GenerateChatCompanionMessageInput): string {
+  const hasCompletedTiers = input.context.completedTiersCount >= 1;
+
   const instruction = (() => {
     switch (input.promptKind) {
       case 'WELCOME':
-        return 'Souhaite la bienvenue au duo dans cette discussion et invite-les avec légèreté à se dire bonjour ou lancer le Palier 1.';
+        return 'Accueille-les en 1 à 2 phrases chaleureuses et simples, avec un petit clin d’œil pour briser la glace ou ouvrir le Palier 1.';
       case 'TIER_SUMMARY':
-        return `Ils viennent de révéler le palier ${input.focusTierNumber ?? input.context.completedTiersCount}. Réagis avec finesse sur leurs découvertes et propose une piste de discussion précise.`;
+        return `Ils viennent de révéler le Palier ${input.focusTierNumber ?? input.context.completedTiersCount}. Réagis en 1 à 2 phrases sur une vraie convergence ou différence de ce palier pour lancer le débrief entre eux.`;
       case 'ICEBREAKER':
-        return 'Propose une piste de discussion originale et ciblée en tenant compte de leurs échanges récents ou de leur parcours.';
+        return hasCompletedTiers
+          ? 'Propose une piste de discussion directe et amusante inspirée de leur échange ou d’un détail de `latestCompletedTierHighlights` / `completedSummaries`.'
+          : 'Lance un brise-glace spontané et léger collé à l’ambiance de leurs messages récents.';
       case 'FUN_QUESTION':
-        return 'Pose une question drôle, décalée ou un scénario amusant cohérent avec l’ambiance de leurs messages récents.';
+        return 'Pose une question drôle ou un petit dilemme original (1 à 2 phrases max) dans le ton de leur conversation.';
       case 'JOURNEY_REFLECT':
-        return 'Rebondis sur un thème de leurs paliers complétés (ou de leur échange actuel) pour relancer une discussion approfondie.';
+        return hasCompletedTiers
+          ? 'Rebondis sur un point précis où ils se rejoignent ou divergent dans `latestCompletedTierHighlights` ou `completedSummaries` pour nourrir leur complicité.'
+          : 'Rebondis sur ce qu’ils viennent de se dire et invite-les en douceur à tenter le Palier 1 pour se découvrir encore plus.';
       case 'GENTLE_NUDGE':
-        return 'Participe activement et naturellement à la discussion en cours : rebondis précisément sur `latestHumanMessage` et le contexte récent, apporte une remarque complice ou un éclairage utile, puis pose une petite question ouverte naturelle pour nourrir leur échange.';
+        return hasCompletedTiers
+          ? 'Interviens brièvement (1 à 2 phrases, max 220 caractères) : rebondis sur `latestHumanMessage` et fais un pont naturel avec un point commun ou un écart concret tiré de `latestCompletedTierHighlights` / `completedSummaries`.'
+          : 'Interviens brièvement (1 à 2 phrases, max 220 caractères) : rebondis avec humour sur `latestHumanMessage` et glisse un clin d’œil léger pour lancer le Palier 1 sans forcer.';
       case 'CUSTOM':
-        return `On s’adresse directement à toi (« ${(input.userPrompt ?? '').slice(0, 350)} »). Prends le temps d’analyser la demande avec le contexte de la discussion, puis réponds de façon directe, pertinente, chaleureuse et nuancée.`;
+        return `On t’interpelle directement (« ${(input.userPrompt ?? '').slice(0, 350)} »). Réponds directement avec esprit et naturel en 1 à 2 phrases courtes, ancrées dans le fil et leurs paliers révélés si utile.`;
     }
   })();
 
@@ -183,7 +240,8 @@ function buildChatUserPrompt(input: GenerateChatCompanionMessageInput): string {
     instruction,
     completedTiersCount: input.context.completedTiersCount,
     totalTiers: input.context.totalTiers,
-    completedSummaries: input.context.bothConsentedToAi ? input.context.completedSummaries : [],
+    completedSummaries: input.context.completedSummaries,
+    latestCompletedTierHighlights: input.context.latestCompletedTierHighlights ?? [],
     latestHumanMessage,
     previousAiMessages,
     recentMessages,
@@ -196,61 +254,85 @@ function pickFromPool(pool: readonly string[], seed: number): string {
 }
 
 function buildHeuristicReply(input: GenerateChatCompanionMessageInput): string {
-  const summaries = input.context.bothConsentedToAi ? input.context.completedSummaries : [];
+  const summaries = input.context.completedSummaries;
   const latestSummary = summaries[summaries.length - 1];
+  const highlights = input.context.latestCompletedTierHighlights ?? [];
+  const diverged = highlights.find((h) => !h.aligned);
+  const aligned = highlights.find((h) => h.aligned);
   const topic =
     latestSummary?.topicsToExplore?.[0] ?? latestSummary?.sharedPoints?.[0] ?? null;
   const seed = input.context.totalMessagesCount + input.context.completedTiersCount;
+  const maxChars = NUDGE_MAX_CHARS;
 
-  switch (input.promptKind) {
-    case 'WELCOME':
-      return 'Bienvenue dans votre espace à deux ! Je suis Oanyeh : n’hésitez pas à briser la glace ici ou à lancer le Palier 1 ensemble quand vous êtes prêts.';
-    case 'TIER_SUMMARY': {
-      const tier = input.focusTierNumber ?? input.context.completedTiersCount;
-      return topic
-        ? `Bravo pour le Palier ${tier} ! Ce que vous venez de découvrir autour de « ${topic} » mérite bien un petit débrief ici : qu’est-ce qui vous a le plus surpris ?`
-        : `Bravo pour le Palier ${tier} complété ensemble ! Quelle réponse de l’autre vous a fait sourire ou réfléchir ?`;
-    }
-    case 'FUN_QUESTION':
-      return pickFromPool(
-        [
-          'Petite question décalée pour vous deux : si vous deviez partir 48 heures sans téléphone avec un seul objet chacun dans votre sac, vous prendriez quoi ?',
-          'Question spontanée : quel plat ou dessert décrit le mieux votre humeur du jour tous les deux ?',
-          'Si vous deviez inventer un rituel du dimanche matin rien qu’à vous deux, ça ressemblerait à quoi ?',
-        ],
-        seed,
-      );
-    case 'JOURNEY_REFLECT':
-      return topic
-        ? `En repensant à votre parcours (${input.context.completedTiersCount}/${input.context.totalTiers} paliers), vous avez déjà de beaux repères autour de « ${topic} ». Comment voyez-vous ça concrètement cette année ?`
-        : 'Vous avancez pas à pas dans votre parcours : quel moment ou point commun vous a le plus marqués jusqu’ici ?';
-    case 'GENTLE_NUDGE':
-      return pickFromPool(
-        [
-          'Votre échange prend une belle tournure ! D’ailleurs, sur ce point précis que vous venez d’aborder, qu’est-ce qui compte le plus pour chacun de vous deux ?',
-          'J’adore la dynamique entre vous deux ici : si vous deviez transformer cette idée en projet concret dès cette semaine, par quoi commenceriez-vous ?',
-          'Belle piste de discussion ! Qu’est-ce que l’autre ne devinerait pas tout de suite à votre sujet sur ce thème ?',
-        ],
-        seed,
-      );
-    case 'CUSTOM':
-      return pickFromPool(
-        [
-          'Bonne question ! Pour creuser le sujet ensemble : quelle petite habitude ou expérience simple vous ferait vraiment plaisir à partager cette semaine ?',
-          'Je prends un moment pour rebondir avec vous : qu’est-ce qui vous met tout de suite en confiance quand vous discutez de ça tous les deux ?',
-        ],
-        seed,
-      );
-    case 'ICEBREAKER':
-    default:
-      return topic
-        ? `Idée de sujet Oanyeh : partez de « ${topic} » et racontez chacun une anecdote vraie (même un peu drôle) liée à ce thème !`
-        : pickFromPool(
+  const raw = (() => {
+    switch (input.promptKind) {
+      case 'WELCOME':
+        return 'Salut vous deux ! Posez votre premier mot ici ou lancez le Palier 1 quand vous le sentez.';
+      case 'TIER_SUMMARY': {
+        const tier = input.focusTierNumber ?? input.context.completedTiersCount;
+        if (diverged) {
+          return `Palier ${tier} bouclé ! Vous n’avez pas tout à fait la même vision sur « ${diverged.promptText.slice(0, 60)} » — qui défend son camp ?`;
+        }
+        return topic
+          ? `Palier ${tier} révélé ! Ce qui est ressorti sur « ${topic} » mérite bien un débrief : qu’est-ce qui vous a le plus surpris ?`
+          : `Palier ${tier} complété ! Quelle réponse de l’autre vous a fait sourire en la découvrant ?`;
+      }
+      case 'FUN_QUESTION':
+        return pickFromPool(
+          [
+            'Dilemme express : 48h sans téléphone avec un seul objet dans votre sac — vous embarquez quoi ?',
+            'Quel plat ou dessert résume le mieux votre humeur du jour à tous les deux ?',
+            'Si vous deviez inventer un rituel du dimanche matin rien qu’à vous, ça ressemblerait à quoi ?',
+          ],
+          seed,
+        );
+      case 'JOURNEY_REFLECT':
+        if (diverged) {
+          return `Sur votre dernier palier, vos réponses différaient autour de « ${diverged.promptText.slice(0, 65)} ». Curieux de savoir comment vous voyez ça !`;
+        }
+        if (aligned) {
+          return `Vous étiez déjà bien alignés sur « ${aligned.promptText.slice(0, 65)} ». C’est quoi le déclic derrière ce point commun ?`;
+        }
+        return topic
+          ? `Avec « ${topic} » déjà sur la table, comment vous imaginez la suite concrètement cette année ?`
+          : 'Pas encore de palier complété : ça vous tente de tenter les 10 premières questions du Palier 1 ?';
+      case 'GENTLE_NUDGE':
+        if (input.context.completedTiersCount === 0) {
+          return pickFromPool(
             [
-              'Idée brise-glace : quel est le dernier fou rire ou la dernière belle surprise qui vous a donné le sourire cette semaine ?',
-              'Petite piste de discussion : quel endroit aimeriez-vous faire découvrir à l’autre lors d’une journée idéale ?',
+              'Vous discutez déjà bien, mais le Palier 1 a dix questions qui risquent de vous surprendre encore plus !',
+              'Petit clin d’œil : quand vous aurez deux minutes, le Palier 1 vous attend pour tester vos premiers points communs.',
             ],
             seed,
           );
-  }
+        }
+        if (diverged) {
+          return `Au fait, sur « ${diverged.promptText.slice(0, 65)} », vos avis divergeaient au dernier palier : vous en dites quoi ici ?`;
+        }
+        return topic
+          ? `Clin d’œil à votre dernier palier : sur « ${topic} », qu’est-ce que l’autre ne devinerait pas encore sur vous ?`
+          : 'J’aime bien votre élan ! Qu’est-ce qui vous a le plus surpris chez l’autre jusqu’ici ?';
+      case 'CUSTOM':
+        return pickFromPool(
+          [
+            'Tout dépend de ce qui vous fait vibrer tous les deux — vous penchez plutôt spontané ou bien préparé ?',
+            'Plutôt bonne piste ! Le plus simple pour trancher, c’est encore d’en tester une version mini cette semaine.',
+          ],
+          seed,
+        );
+      case 'ICEBREAKER':
+      default:
+        return topic
+          ? `Piste express autour de « ${topic} » : chacun balance sa meilleure anecdote vraie sur le sujet !`
+          : pickFromPool(
+              [
+                'Brise-glace rapide : c’est quoi le dernier fou rire ou la dernière belle surprise de votre semaine ?',
+                'Quel endroit de votre ville mériterait une virée à deux un samedi après-midi ?',
+              ],
+              seed,
+            );
+    }
+  })();
+
+  return capAtSentenceBoundary(raw, maxChars);
 }

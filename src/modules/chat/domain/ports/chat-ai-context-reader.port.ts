@@ -9,6 +9,14 @@ export interface ChatAiCompletedTierSummaryItem {
   convergencePercentage: number | null;
 }
 
+export interface ChatAiTierHighlight {
+  tierNumber: number;
+  promptText: string;
+  answerA: string;
+  answerB: string;
+  aligned: boolean;
+}
+
 export interface ChatAiMessageSample {
   senderRole: 'PARTICIPANT_A' | 'PARTICIPANT_B' | 'AI_COMPANION';
   body: string;
@@ -31,6 +39,7 @@ export interface ChatAiContextData {
   completedTiersCount: number;
   totalTiers: number;
   completedSummaries: ChatAiCompletedTierSummaryItem[];
+  latestCompletedTierHighlights?: ChatAiTierHighlight[];
   recentMessages: ChatAiMessageSample[];
 }
 

@@ -8,6 +8,7 @@ import {
 import { normalizeNotificationUuid } from '../../domain/entities/notification-types';
 import {
   ChatMessageNotificationContext,
+  ChatNotificationMediaType,
   INotificationContextReader,
 } from '../../domain/ports/notification-context-reader.port';
 
@@ -90,7 +91,11 @@ export class PrismaNotificationContextReader implements INotificationContextRead
 
     const prismaRecord = this.prisma as unknown as {
       message?: {
-        findUnique?: (args: unknown) => Promise<{ body?: string } | null>;
+        findUnique?: (args: unknown) => Promise<{
+          body?: string;
+          mediaType?: ChatNotificationMediaType;
+          mediaDurationMs?: number | null;
+        } | null>;
       };
       userAvatar?: {
         findUnique?: (args: unknown) => Promise<{ userId?: string } | null>;
@@ -105,7 +110,7 @@ export class PrismaNotificationContextReader implements INotificationContextRead
       typeof prismaRecord.message?.findUnique === 'function'
         ? prismaRecord.message.findUnique({
             where: { id: messageId },
-            select: { body: true },
+            select: { body: true, mediaType: true, mediaDurationMs: true },
           })
         : Promise.resolve(null),
       typeof prismaRecord.userAvatar?.findUnique === 'function'
@@ -118,6 +123,9 @@ export class PrismaNotificationContextReader implements INotificationContextRead
 
     const senderDisplayName = profile?.displayName?.trim() || null;
     const messagePreview = typeof message?.body === 'string' ? message.body : null;
+    const mediaType = message?.mediaType ?? 'TEXT';
+    const mediaDurationMs =
+      typeof message?.mediaDurationMs === 'number' ? message.mediaDurationMs : null;
 
     let senderAvatarUrl: string | null = null;
     if (avatar && this.configService) {
@@ -149,6 +157,8 @@ export class PrismaNotificationContextReader implements INotificationContextRead
       senderDisplayName,
       senderAvatarUrl,
       messagePreview,
+      mediaType,
+      mediaDurationMs,
     };
   }
 }

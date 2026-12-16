@@ -1,5 +1,6 @@
 import { ConversationAccessPolicy } from '../../domain/policies/conversation-access.policy';
 import { CursorPagination, CursorPosition } from '../../domain/policies/cursor-pagination.policy';
+import { IChatMediaStoragePort } from '../../domain/ports/chat-media-storage.port';
 import { IConversationRepository } from '../../domain/ports/conversation.repository.port';
 import { IMessageRepository } from '../../domain/ports/message.repository.port';
 import { normalizeUuid } from '../../domain/value-objects/uuid.vo';
@@ -10,6 +11,7 @@ export class ListMessagesUseCase {
   constructor(
     private readonly conversationRepo: IConversationRepository,
     private readonly messageRepo: IMessageRepository,
+    private readonly mediaStorage?: IChatMediaStoragePort,
   ) {}
 
   async execute(input: ListMessagesInput): Promise<ListMessagesOutput> {
@@ -31,8 +33,18 @@ export class ListMessagesUseCase {
     );
     const page = CursorPagination.buildPage(fetched, limit);
 
+    const items = await Promise.all(
+      page.items.map(async (msg) => {
+        const mediaUrl =
+          msg.mediaKey && this.mediaStorage
+            ? (await this.mediaStorage.resolveReadUrl(msg.mediaKey)) || null
+            : (msg.mediaUrl ?? null);
+        return ChatMapper.toMessageView(msg, mediaUrl);
+      }),
+    );
+
     return {
-      items: page.items.map((msg) => ChatMapper.toMessageView(msg)),
+      items,
       aiCompanionEnabled: authorized.conversation.aiCompanionEnabled ?? true,
       nextCursor: page.meta.nextCursor,
       hasMore: page.meta.hasMore,

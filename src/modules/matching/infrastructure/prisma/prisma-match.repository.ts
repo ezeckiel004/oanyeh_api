@@ -56,7 +56,11 @@ export class PrismaMatchRepository implements IMatchRepository {
     userId: string,
     page: number,
     limit: number,
+    nowUtc: Date = new Date(),
   ): Promise<{ items: MatchWithDetails[]; total: number }> {
+    const utcDayStart = new Date(
+      Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate(), 0, 0, 0, 0),
+    );
     const where: Prisma.MatchWhereInput = {
       status: 'ACTIVE',
       OR: [{ userLowId: userId }, { userHighId: userId }],
@@ -70,7 +74,32 @@ export class PrismaMatchRepository implements IMatchRepository {
         skip: (page - 1) * limit,
         take: limit,
         include: {
-          journey: { select: { id: true } },
+          journey: {
+            select: {
+              id: true,
+              status: true,
+              currentTierNumber: true,
+              tiers: {
+                where: {
+                  OR: [
+                    { status: 'IN_PROGRESS' },
+                    { status: 'COMPLETED', completedAt: { gte: utcDayStart } },
+                  ],
+                },
+                select: {
+                  id: true,
+                  tierNumber: true,
+                  status: true,
+                  questionsCount: true,
+                  completedAt: true,
+                  answers: {
+                    where: { authorUserId: userId },
+                    select: { id: true },
+                  },
+                },
+              },
+            },
+          },
           conversation: { select: { id: true } },
           userLow: {
             select: {
@@ -97,6 +126,26 @@ export class PrismaMatchRepository implements IMatchRepository {
       const partnerUser = row.userLowId === userId ? row.userHigh : row.userLow;
       if (!partnerUser.profile) {
         continue;
+      }
+
+      let hasPendingJourneyTurn = false;
+      if (row.journey && row.journey.status === 'ACTIVE') {
+        const tiers = row.journey.tiers ?? [];
+        const currentTier = tiers.find(
+          (tier) =>
+            tier.status === 'IN_PROGRESS' && tier.tierNumber === row.journey!.currentTierNumber,
+        );
+        const completedTodayCount = tiers.filter(
+          (tier) =>
+            tier.status === 'COMPLETED' &&
+            tier.completedAt !== null &&
+            tier.completedAt.getTime() >= utcDayStart.getTime(),
+        ).length;
+
+        if (currentTier && completedTodayCount < 2) {
+          const callerAnswersCount = currentTier.answers?.length ?? 0;
+          hasPendingJourneyTurn = callerAnswersCount < currentTier.questionsCount;
+        }
       }
 
       const partnerProfile: CandidateProfile = {
@@ -127,6 +176,7 @@ export class PrismaMatchRepository implements IMatchRepository {
         partnerProfile,
         journeyId: row.journey?.id ?? null,
         conversationId: row.conversation?.id ?? null,
+        hasPendingJourneyTurn,
       });
     }
 

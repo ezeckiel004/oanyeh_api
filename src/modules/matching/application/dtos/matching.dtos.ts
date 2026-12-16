@@ -108,6 +108,7 @@ export interface MatchItemOutput {
   matchId: string;
   journeyId: string | null;
   conversationId: string | null;
+  hasPendingJourneyTurn: boolean;
   effectiveMode: MatchMode;
   status: MatchStatus;
   matchedAt: string;

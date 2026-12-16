@@ -243,6 +243,11 @@ export interface E2eMessageRecord {
   senderId: string | null;
   senderType?: 'USER' | 'AI_COMPANION';
   replyToMessageId?: string | null;
+  mediaType?: 'TEXT' | 'IMAGE' | 'AUDIO' | 'VIDEO';
+  mediaKey?: string | null;
+  mediaMimeType?: string | null;
+  mediaSizeBytes?: number | null;
+  mediaDurationMs?: number | null;
   body: string;
   readAt: Date | null;
   createdAt: Date;
@@ -1284,6 +1289,20 @@ export class InMemoryE2ePrismaMock {
 
       if (!args.include) return sliced.map((m) => ({ ...m }));
 
+      const includeRecord = args.include as {
+        journey?: {
+          select?: {
+            tiers?: {
+              select?: {
+                answers?: { where?: { authorUserId?: string } };
+              };
+            };
+          };
+        };
+      };
+      const callerUserId =
+        includeRecord?.journey?.select?.tiers?.select?.answers?.where?.authorUserId;
+
       return sliced.map((m) => {
         const journey = Array.from(this.duoJourneys.values()).find((j) => j.matchId === m.id);
         const conv = Array.from(this.conversations.values()).find((c) => c.matchId === m.id);
@@ -1292,9 +1311,31 @@ export class InMemoryE2ePrismaMock {
         const uHigh = this.users.get(m.userHighId)!;
         const pHigh = this.profiles.get(m.userHighId) ?? null;
 
+        const tiers = journey
+          ? Array.from(this.tierProgresses.values())
+              .filter((t) => t.journeyId === journey.id)
+              .map((t) => ({
+                ...t,
+                answers: this.journeyAnswers
+                  .filter(
+                    (a) =>
+                      a.tierProgressId === t.id &&
+                      (!callerUserId || a.authorUserId === callerUserId),
+                  )
+                  .map((a) => ({ id: a.id })),
+              }))
+          : [];
+
         return {
           ...m,
-          journey: journey ? { id: journey.id } : null,
+          journey: journey
+            ? {
+                id: journey.id,
+                status: journey.status,
+                currentTierNumber: journey.currentTierNumber,
+                tiers,
+              }
+            : null,
           conversation: conv ? { id: conv.id } : null,
           userLow: {
             id: uLow.id,
@@ -2068,7 +2109,15 @@ export class InMemoryE2ePrismaMock {
         const userB = this.users.get(conv.participantBId)!;
         return {
           ...conv,
-          messages: msgs.slice(0, 1),
+          messages: msgs.slice(0, 1).map((m) => ({
+            ...m,
+            senderType: m.senderType ?? (m.senderId ? ('USER' as const) : ('AI_COMPANION' as const)),
+            mediaType: m.mediaType ?? ('TEXT' as const),
+            mediaKey: m.mediaKey ?? null,
+            mediaMimeType: m.mediaMimeType ?? null,
+            mediaSizeBytes: m.mediaSizeBytes ?? null,
+            mediaDurationMs: m.mediaDurationMs ?? null,
+          })),
           participantA: {
             id: userA.id,
             birthDate: userA.birthDate,
@@ -2177,6 +2226,7 @@ export class InMemoryE2ePrismaMock {
     findMany: async (args: {
       where: {
         conversationId?: string | { in: string[] };
+        senderType?: 'USER' | 'AI_COMPANION';
         senderId?: string | { not: string };
         readAt?: null;
         OR?: Array<{
@@ -2195,6 +2245,12 @@ export class InMemoryE2ePrismaMock {
       } else if (args.where.conversationId && 'in' in args.where.conversationId) {
         const set = new Set(args.where.conversationId.in);
         rows = rows.filter((m) => set.has(m.conversationId));
+      }
+      if (args.where.senderType) {
+        const expectedType = args.where.senderType;
+        rows = rows.filter(
+          (m) => (m.senderType ?? (m.senderId ? 'USER' : 'AI_COMPANION')) === expectedType,
+        );
       }
       if (typeof args.where.senderId === 'string') {
         const senderId = args.where.senderId;
@@ -2229,6 +2285,11 @@ export class InMemoryE2ePrismaMock {
       const normalized = rows.map((r) => ({
         ...r,
         senderType: r.senderType ?? (r.senderId ? ('USER' as const) : ('AI_COMPANION' as const)),
+        mediaType: r.mediaType ?? ('TEXT' as const),
+        mediaKey: r.mediaKey ?? null,
+        mediaMimeType: r.mediaMimeType ?? null,
+        mediaSizeBytes: r.mediaSizeBytes ?? null,
+        mediaDurationMs: r.mediaDurationMs ?? null,
       }));
 
       const decorated = normalized.map((r) => {
@@ -2301,6 +2362,11 @@ export class InMemoryE2ePrismaMock {
         senderId: string | null;
         senderType?: 'USER' | 'AI_COMPANION';
         replyToMessageId?: string | null;
+        mediaType?: 'TEXT' | 'IMAGE' | 'AUDIO' | 'VIDEO';
+        mediaKey?: string | null;
+        mediaMimeType?: string | null;
+        mediaSizeBytes?: number | null;
+        mediaDurationMs?: number | null;
         body: string;
         createdAt: Date;
       };
@@ -2309,6 +2375,11 @@ export class InMemoryE2ePrismaMock {
         ...args.data,
         senderType: args.data.senderType ?? (args.data.senderId ? 'USER' : 'AI_COMPANION'),
         replyToMessageId: args.data.replyToMessageId ?? null,
+        mediaType: args.data.mediaType ?? 'TEXT',
+        mediaKey: args.data.mediaKey ?? null,
+        mediaMimeType: args.data.mediaMimeType ?? null,
+        mediaSizeBytes: args.data.mediaSizeBytes ?? null,
+        mediaDurationMs: args.data.mediaDurationMs ?? null,
         readAt: null,
       };
       this.messages.set(record.id, record);

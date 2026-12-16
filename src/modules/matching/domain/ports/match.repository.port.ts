@@ -22,6 +22,7 @@ export interface IMatchRepository {
     userId: string,
     page: number,
     limit: number,
+    nowUtc?: Date,
   ): Promise<{ items: MatchWithDetails[]; total: number }>;
   findJourneyIdByMatchId(matchId: string): Promise<string | null>;
   createMatchWithConversation(

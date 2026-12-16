@@ -1,4 +1,5 @@
 import {
+  DomainError,
   ForbiddenDomainError,
   NotFoundDomainError,
   RateLimitDomainError,
@@ -82,6 +83,22 @@ export class ChatRateLimitExceededError extends RateLimitDomainError {
     super(
       'RATE_LIMIT_EXCEEDED',
       'Vous envoyez des messages trop rapidement. Veuillez patienter quelques secondes.',
+    );
+  }
+}
+
+export class InvalidMediaUploadError extends ValidationDomainError {
+  constructor(message = 'Le fichier média envoyé est invalide.') {
+    super(message);
+  }
+}
+
+export class MediaStorageNotConfiguredError extends DomainError {
+  constructor() {
+    super(
+      'MEDIA_STORAGE_UNAVAILABLE',
+      503,
+      "Le service de stockage des médias n'est pas configuré.",
     );
   }
 }

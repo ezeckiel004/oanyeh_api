@@ -86,6 +86,7 @@ export interface MatchWithDetails {
   partnerProfile: CandidateProfile;
   journeyId: string | null;
   conversationId: string | null;
+  hasPendingJourneyTurn: boolean;
 }
 
 export interface UserBlockRecord {

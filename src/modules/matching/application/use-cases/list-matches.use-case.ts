@@ -21,13 +21,14 @@ export class ListMatchesUseCase {
 
     const [callerProfile, result] = await Promise.all([
       this.profileReader.findProfileByUserId(input.userId),
-      this.matchRepo.findActiveMatchesForUser(input.userId, page, limit),
+      this.matchRepo.findActiveMatchesForUser(input.userId, page, limit, nowUtc),
     ]);
 
     const items: MatchItemOutput[] = result.items.map((row) => ({
       matchId: row.match.id,
       journeyId: row.journeyId,
       conversationId: row.conversationId,
+      hasPendingJourneyTurn: row.hasPendingJourneyTurn,
       effectiveMode: row.match.effectiveMode,
       status: row.match.status,
       matchedAt: row.match.matchedAt.toISOString(),

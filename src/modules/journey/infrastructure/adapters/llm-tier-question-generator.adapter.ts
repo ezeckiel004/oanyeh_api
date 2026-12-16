@@ -72,123 +72,138 @@ export class LlmTierQuestionGeneratorAdapter implements IAiTierQuestionGenerator
 
   async generateQuestionsForTier(
     input: AdaptiveTierGenerationInput,
-    allowExternalAi: boolean,
+    _allowExternalAi: boolean,
   ): Promise<GeneratedTierBatchResult> {
-    if (!allowExternalAi || !this.llmClient.isConfigured) {
-      this.logger?.warn(
-        {
-          event: 'journey.ai_questions_fallback',
-          reason: 'consent_or_unconfigured',
-          tierNumber: input.targetTierNumber,
-          allowExternalAi,
-          isConfigured: this.llmClient.isConfigured,
-        },
-        LlmTierQuestionGeneratorAdapter.name,
-      );
-      return {
-        questions: FallbackTierQuestionBank.selectQuestions({
-          targetTierNumber: input.targetTierNumber,
-          chapterNumber: input.chapter.chapterNumber,
-          existingPromptTexts: input.existingPromptTexts,
-          count: input.questionsCount,
-        }),
-        usedAi: false,
-      };
+    // R3/R5/R7 safety: adaptive tier generation uses only anonymized Q&A patterns
+    // (zero PII), outputs dual faith/non-faith variants (R3), and enforces a
+    // non-judgmental tone (R5), so we always adapt via Gemini when configured.
+    if (!this.llmClient.isConfigured) {
+      return this.buildFallbackResult(input, 'unconfigured', {
+        isConfigured: this.llmClient.isConfigured,
+      });
     }
 
-    try {
-      const response = await this.llmClient.generateJson<RawAiResponse>({
-        systemPrompt: buildQuestionGeneratorSystemPrompt(input),
-        userPrompt: buildQuestionGeneratorUserPrompt(input),
-        temperature: 0.75,
-        maxOutputTokens: 6000,
-        timeoutMs: 25000,
-      });
+    const systemPrompt = buildQuestionGeneratorSystemPrompt(input);
+    const baseUserPrompt = buildQuestionGeneratorUserPrompt(input);
+    let lastFailureReason: 'empty_sanitized' | 'provider_error' = 'provider_error';
+    let lastErrorMessage: string | undefined;
 
-      const rawList = Array.isArray(response?.questions) ? response.questions : [];
-      const sanitized = sanitizeGeneratedQuestions(
-        rawList,
-        input.targetTierNumber,
-        input.existingPromptTexts,
-        input.questionsCount,
-      );
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const userPrompt =
+        attempt === 0
+          ? baseUserPrompt
+          : `${baseUserPrompt}\n\nRAPPEL STRICT : retourne exactement ${input.questionsCount} questions valides en JSON pur (2 OPEN_TEXT et ${Math.max(0, input.questionsCount - 2)} SINGLE_CHOICE/CHOICE_WITH_NOTE avec 3 à 4 options), chacune avec withFaith et withoutFaith.`;
 
-      if (sanitized.length === 0) {
-        this.logger?.warn(
+      try {
+        const response = await this.llmClient.generateJson<RawAiResponse>({
+          systemPrompt,
+          userPrompt,
+          temperature: 0.78,
+          maxOutputTokens: 8192,
+          timeoutMs: 35000,
+        });
+
+        const rawList = Array.isArray(response?.questions) ? response.questions : [];
+        const sanitized = sanitizeGeneratedQuestions(
+          rawList,
+          input.targetTierNumber,
+          input.existingPromptTexts,
+          input.questionsCount,
+        );
+
+        if (sanitized.length === 0) {
+          lastFailureReason = 'empty_sanitized';
+          lastErrorMessage = undefined;
+          continue;
+        }
+
+        this.logger?.log(
           {
-            event: 'journey.ai_questions_fallback',
-            reason: 'empty_sanitized',
+            event: 'journey.ai_questions_generated',
             tierNumber: input.targetTierNumber,
+            count: sanitized.length,
+            historyTiersCount: input.previousTiers.length,
           },
           LlmTierQuestionGeneratorAdapter.name,
         );
-        return {
-          questions: FallbackTierQuestionBank.selectQuestions({
+
+        if (sanitized.length < input.questionsCount) {
+          const usedPrompts = [
+            ...input.existingPromptTexts,
+            ...sanitized.map((q) => q.withoutFaith.promptText),
+          ];
+          const extras = FallbackTierQuestionBank.selectQuestions({
             targetTierNumber: input.targetTierNumber,
             chapterNumber: input.chapter.chapterNumber,
-            existingPromptTexts: input.existingPromptTexts,
-            count: input.questionsCount,
-          }),
-          usedAi: false,
-        };
-      }
+            existingPromptTexts: usedPrompts,
+            count: input.questionsCount - sanitized.length,
+          });
+          return {
+            questions: [...sanitized, ...extras],
+            usedAi: true,
+          };
+        }
 
-      if (sanitized.length < input.questionsCount) {
-        const usedPrompts = [
-          ...input.existingPromptTexts,
-          ...sanitized.map((q) => q.withoutFaith.promptText),
-        ];
-        const extras = FallbackTierQuestionBank.selectQuestions({
-          targetTierNumber: input.targetTierNumber,
-          chapterNumber: input.chapter.chapterNumber,
-          existingPromptTexts: usedPrompts,
-          count: input.questionsCount - sanitized.length,
-        });
         return {
-          questions: [...sanitized, ...extras],
+          questions: sanitized,
           usedAi: true,
         };
+      } catch (error: unknown) {
+        lastFailureReason = 'provider_error';
+        lastErrorMessage = error instanceof Error ? error.message.slice(0, 300) : 'Unknown error';
       }
-
-      return {
-        questions: sanitized,
-        usedAi: true,
-      };
-    } catch (error: unknown) {
-      this.logger?.warn(
-        {
-          event: 'journey.ai_questions_fallback',
-          reason: 'provider_error',
-          tierNumber: input.targetTierNumber,
-          errorMessage: error instanceof Error ? error.message.slice(0, 300) : 'Unknown error',
-        },
-        LlmTierQuestionGeneratorAdapter.name,
-      );
-      return {
-        questions: FallbackTierQuestionBank.selectQuestions({
-          targetTierNumber: input.targetTierNumber,
-          chapterNumber: input.chapter.chapterNumber,
-          existingPromptTexts: input.existingPromptTexts,
-          count: input.questionsCount,
-        }),
-        usedAi: false,
-      };
     }
+
+    return this.buildFallbackResult(
+      input,
+      lastFailureReason,
+      lastErrorMessage ? { errorMessage: lastErrorMessage } : {},
+    );
+  }
+
+  private buildFallbackResult(
+    input: AdaptiveTierGenerationInput,
+    reason: string,
+    extra: Record<string, unknown> = {},
+  ): GeneratedTierBatchResult {
+    this.logger?.warn(
+      {
+        event: 'journey.ai_questions_fallback',
+        reason,
+        tierNumber: input.targetTierNumber,
+        ...extra,
+      },
+      LlmTierQuestionGeneratorAdapter.name,
+    );
+    return {
+      questions: FallbackTierQuestionBank.selectQuestions({
+        targetTierNumber: input.targetTierNumber,
+        chapterNumber: input.chapter.chapterNumber,
+        existingPromptTexts: input.existingPromptTexts,
+        count: input.questionsCount,
+      }),
+      usedAi: false,
+    };
   }
 }
 
 function buildQuestionGeneratorSystemPrompt(input: AdaptiveTierGenerationInput): string {
+  const choiceCount = Math.max(0, input.questionsCount - 2);
   return [
     'Tu es le concepteur créatif d’OANYEH, une application francophone de rencontres sérieuses et d’amitiés profondes.',
     `Tu génères les ${input.questionsCount} questions du Palier ${input.targetTierNumber}/30 (Chapitre ${input.chapter.chapterNumber} : "${input.chapter.chapterTitle}" — ${input.chapter.focusDescription}).`,
     `Mode du duo : ${input.mode === 'DATING' ? 'Rencontre amoureuse sérieuse' : 'Amitié durable'}.`,
+    'ANALYSE ADAPTATIVE OBLIGATOIRE (à partir de `completedHistory`) :',
+    '- Lis attentivement le `summaryText` et chaque paire Q&R (`promptText`, `participantAAnswer`, `participantBAnswer`) des paliers précédents.',
+    '- Repère précisément où Participant A et Participant B ont CONVERGÉ (élans communs, humour partagé, valeurs proches) ET où ils ont DIFFÉRÉ (contrastes, nuances, zones de curiosité).',
+    `- Fais en sorte que les ${input.questionsCount} nouvelles questions du Palier ${input.targetTierNumber} rebondissent directement, avec finesse et surprise, sur ce qui vient d’être révélé (sans copier les anciennes formulations).`,
     'STYLE & VARIÉTÉ :',
-    '- Crée des questions captivantes, drôles, comiques, imaginatives et profondes qui s’appuient subtilement sur ce que Participant A et Participant B ont déjà révélé aux paliers précédents.',
-    '- Mélange au moins 2 questions drôles/comiques (HUMOR_AND_FUN), 2 scénarios/dilemmes créatifs (SCENARIOS_AND_DILEMMAS), des questions de vie quotidienne/futur/valeurs/communication, avec 2 questions OPEN_TEXT et 8 questions SINGLE_CHOICE ou CHOICE_WITH_NOTE (3 à 4 options claires).',
-    '- N’invente JAMAIS les prénoms ni ne mentionne de données personnelles (R7).',
+    '- Mélange au moins 2 questions drôles/comiques (`HUMOR_AND_FUN` >= 2), au moins 2 scénarios ou dilemmes créatifs (`SCENARIOS_AND_DILEMMAS` >= 2), plus des questions sur la vie quotidienne (`DAILY_LIFE`), les projets d’avenir (`FUTURE_PLANS`), les valeurs (`VALUES`), la vision du lien (`RELATIONSHIP_VISION`) et la communication (`COMMUNICATION`).',
+    `- Inclus exactement 2 questions \`OPEN_TEXT\` (avec \`options: []\`) et ${choiceCount} questions \`SINGLE_CHOICE\` ou \`CHOICE_WITH_NOTE\` (avec 3 à 4 options claires, concrètes et contrastées).`,
     '- RÈGLE R3 : Chaque question DOIT inclure DEUX variantes complètes : `withFaith` (sensible à une démarche de foi/spiritualité) et `withoutFaith` (neutre/universelle).',
-    '- RÈGLE R5 : Ton bienveillant, curieux et joueur — jamais de jugement moral ni de terme discriminant.',
-    '- Ne répète aucune question déjà posée.',
+    '- RÈGLE R5 : Ton chaleureux, curieux, joueur et non-jugeant — jamais de verdict moral ni de terme discriminant.',
+    '- RÈGLE R7 : Zéro donnée personnelle (PII), n’invente JAMAIS de prénoms.',
+    '- Ne répète aucune question présente dans `avoidExistingPrompts`.',
     'Réponds UNIQUEMENT en JSON valide sans markdown avec la structure :',
     '{',
     '  "questions": [',
@@ -204,11 +219,28 @@ function buildQuestionGeneratorSystemPrompt(input: AdaptiveTierGenerationInput):
 }
 
 function buildQuestionGeneratorUserPrompt(input: AdaptiveTierGenerationInput): string {
+  const completedHistory = input.previousTiers.slice(-3).map((tier) => ({
+    tierNumber: tier.tierNumber,
+    summaryText: tier.summaryText,
+    pairs: tier.pairs.map((pair) => ({
+      category: pair.category,
+      promptText: pair.promptText,
+      participantAAnswer: pair.participantAAnswer,
+      participantBAnswer: pair.participantBAnswer,
+    })),
+  }));
+
   return JSON.stringify({
     targetTierNumber: input.targetTierNumber,
-    chapter: input.chapter.chapterTitle,
-    completedHistory: input.previousTiers.slice(-3),
-    avoidExistingPrompts: input.existingPromptTexts.slice(-25),
+    mode: input.mode,
+    faithMode: input.faithMode,
+    chapter: {
+      chapterNumber: input.chapter.chapterNumber,
+      chapterTitle: input.chapter.chapterTitle,
+      focusDescription: input.chapter.focusDescription,
+    },
+    completedHistory,
+    avoidExistingPrompts: input.existingPromptTexts.slice(-30),
     requestedQuestionsCount: input.questionsCount,
   });
 }

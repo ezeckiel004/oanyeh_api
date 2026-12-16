@@ -12,7 +12,9 @@ import { IChatRealtimePublisher } from '../../src/modules/chat/domain/ports/chat
 import { IChatUnitOfWork } from '../../src/modules/chat/domain/ports/chat-unit-of-work.port';
 import { IConversationRepository } from '../../src/modules/chat/domain/ports/conversation.repository.port';
 import { IMessageRepository } from '../../src/modules/chat/domain/ports/message.repository.port';
+import { PrismaChatAiContextReader } from '../../src/modules/chat/infrastructure/prisma/prisma-chat-ai-context.reader';
 import { LlmChatCompanionAdapter } from '../../src/modules/chat/infrastructure/adapters/llm-chat-companion.adapter';
+import { PrismaService } from '../../src/shared/infrastructure/prisma/prisma.service';
 import { IClock } from '../../src/shared/domain/ports/clock.port';
 import { IIdGenerator } from '../../src/shared/domain/ports/id-generator.port';
 import { LlmJsonClient } from '../../src/shared/infrastructure/ai/llm-json.client';
@@ -57,6 +59,15 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
           sharedPoints: ['Humour'],
           topicsToExplore: ['Voyages'],
           convergencePercentage: 85,
+        },
+      ],
+      latestCompletedTierHighlights: [
+        {
+          tierNumber: 1,
+          promptText: 'Vacances plutôt improvisées ou planifiées ?',
+          answerA: 'Improvisées au dernier moment',
+          answerB: 'Tout planifié deux mois avant',
+          aligned: false,
         },
       ],
       recentMessages: [],
@@ -173,9 +184,9 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
     );
   });
 
-  it('enforces active gentle nudge cadence (>= 2 human messages AND >= 25s cooldown) with reflection pause', async () => {
-    // 1) Too few messages (< 2)
-    const fewMsgs = makeMocks(makeAiContext({ humanMessagesSinceLastAi: 1 }));
+  it('enforces non-intrusive gentle nudge cadence (>= 8 human messages AND >= 15 min cooldown) with reflection pause', async () => {
+    // 1) Too few messages (< 8)
+    const fewMsgs = makeMocks(makeAiContext({ humanMessagesSinceLastAi: 7 }));
     await new PostAiCompanionMessageUseCase(
       fewMsgs.contextReader,
       fewMsgs.aiCompanion,
@@ -186,11 +197,11 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
     ).tryGentleNudge(CONV_ID, FIXED_NOW);
     expect(fewMsgs.aiCompanion.generateReply).not.toHaveBeenCalled();
 
-    // 2) Cooldown (< 25 seconds)
+    // 2) Cooldown (< 15 minutes)
     const tooRecent = makeMocks(
       makeAiContext({
-        humanMessagesSinceLastAi: 3,
-        lastAiMessageAt: new Date(FIXED_NOW.getTime() - 10 * 1000),
+        humanMessagesSinceLastAi: 9,
+        lastAiMessageAt: new Date(FIXED_NOW.getTime() - 10 * 60 * 1000),
       }),
     );
     await new PostAiCompanionMessageUseCase(
@@ -207,8 +218,8 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
     const sleepMock = jest.fn().mockResolvedValue(undefined);
     const ready = makeMocks(
       makeAiContext({
-        humanMessagesSinceLastAi: 2,
-        lastAiMessageAt: new Date(FIXED_NOW.getTime() - 30 * 1000),
+        humanMessagesSinceLastAi: 8,
+        lastAiMessageAt: new Date(FIXED_NOW.getTime() - 16 * 60 * 1000),
       }),
     );
     await new PostAiCompanionMessageUseCase(
@@ -224,12 +235,12 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
     expect(ready.aiCompanion.generateReply).toHaveBeenCalledTimes(1);
   });
 
-  it('LlmChatCompanionAdapter uses real Gemini even without AI_SUMMARY_PROCESSING consent, omitting summaries (R4)', async () => {
+  it('LlmChatCompanionAdapter always passes completedSummaries & latestCompletedTierHighlights and enforces 220-char nudge cap', async () => {
+    const longReply =
+      'Votre duo sur le risotto est déjà mythique, mais sur les vacances vous êtes à l’opposé total ! Qui finit par céder entre improvisation et planning millimétré ? En tout cas ça promet des anecdotes mémorables très vite entre vous deux.';
     const llmClient = {
       isConfigured: true,
-      generateText: jest
-        .fn()
-        .mockResolvedValue('J’aime beaucoup votre enthousiasme sur la cuisine maison ! Qui prépare le meilleur plat ?'),
+      generateText: jest.fn().mockResolvedValue(longReply),
     } as unknown as LlmJsonClient;
 
     const adapter = new LlmChatCompanionAdapter(llmClient);
@@ -254,21 +265,27 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
       promptKind: 'GENTLE_NUDGE',
     });
 
-    expect(reply).toContain('cuisine maison');
+    expect(reply.length).toBeLessThanOrEqual(220);
+    expect(reply).toContain('risotto');
     expect((llmClient.generateText as jest.Mock).mock.calls).toHaveLength(1);
-    const sentPayload = JSON.parse((llmClient.generateText as jest.Mock).mock.calls[0][0].userPrompt);
-    expect(sentPayload.completedSummaries).toEqual([]);
+    const callOptions = (llmClient.generateText as jest.Mock).mock.calls[0][0];
+    expect(callOptions.maxOutputTokens).toBe(180);
+    const sentPayload = JSON.parse(callOptions.userPrompt);
+    expect(sentPayload.completedSummaries).toHaveLength(1);
+    expect(sentPayload.latestCompletedTierHighlights).toHaveLength(1);
     expect(sentPayload.latestHumanMessage.text).toBe('Avec grand plaisir, j’adore ça !');
     expect(sentPayload.recentMessages).toHaveLength(2);
   });
 
-  it('LlmChatCompanionAdapter includes completedSummaries when both consented and retries once on forbidden verdict term', async () => {
+  it('LlmChatCompanionAdapter retries once on forbidden verdict term and caps CUSTOM replies at 320 chars', async () => {
     const llmClient = {
       isConfigured: true,
       generateText: jest
         .fn()
         .mockResolvedValueOnce('Attention, ce choix semble incompatible avec vos habitudes.')
-        .mockResolvedValueOnce('Vos deux regards sur les voyages se complètent joliment : quelle destination vous attire le plus ?'),
+        .mockResolvedValueOnce(
+          'Vos deux regards sur les voyages se complètent joliment : quelle destination vous attire le plus ?',
+        ),
     } as unknown as LlmJsonClient;
 
     const adapter = new LlmChatCompanionAdapter(llmClient);
@@ -279,12 +296,15 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
     });
 
     expect((llmClient.generateText as jest.Mock).mock.calls).toHaveLength(2);
-    expect(reply).toContain('destinations'.slice(0, 11));
+    expect((llmClient.generateText as jest.Mock).mock.calls[0][0].maxOutputTokens).toBe(260);
+    expect(reply.length).toBeLessThanOrEqual(320);
+    expect(reply).toContain('destination');
     const sentPayload = JSON.parse((llmClient.generateText as jest.Mock).mock.calls[0][0].userPrompt);
     expect(sentPayload.completedSummaries).toHaveLength(1);
+    expect(sentPayload.latestCompletedTierHighlights).toHaveLength(1);
   });
 
-  it('LlmChatCompanionAdapter falls back cleanly when unconfigured or on provider error', async () => {
+  it('LlmChatCompanionAdapter falls back cleanly to brief human reply (<= 220 chars) when unconfigured or on provider error', async () => {
     const unconfiguredClient = {
       isConfigured: false,
       generateText: jest.fn(),
@@ -295,6 +315,7 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
     });
     expect(unconfiguredClient.generateText).not.toHaveBeenCalled();
     expect(unconfiguredReply.length).toBeGreaterThan(20);
+    expect(unconfiguredReply.length).toBeLessThanOrEqual(220);
 
     const failingClient = {
       isConfigured: true,
@@ -307,6 +328,113 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
     });
     expect(failingClient.generateText).toHaveBeenCalledTimes(1);
     expect(errorReply.length).toBeGreaterThan(20);
+    expect(errorReply.length).toBeLessThanOrEqual(220);
+  });
+
+  it('PrismaChatAiContextReader extracts R1-safe latestCompletedTierHighlights and handles tiers without questions', async () => {
+    const prismaStub = {
+      conversation: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: CONV_ID,
+          matchId: MATCH_ID,
+          participantAId: USER_A,
+          participantBId: USER_B,
+          isReadOnly: false,
+          aiCompanionEnabled: true,
+          lastAiMessageAt: null,
+          match: {
+            status: 'ACTIVE',
+            effectiveMode: 'DATING',
+            journey: {
+              faithMode: 'WITHOUT_FAITH',
+              totalTiers: 30,
+              tiers: [
+                {
+                  tierNumber: 2,
+                  status: 'IN_PROGRESS',
+                  questions: [
+                    {
+                      question: {
+                        variants: [{ faithMode: 'WITHOUT_FAITH', promptText: 'Secret tier 2', options: [] }],
+                      },
+                      answers: [
+                        { authorUserId: USER_A, selectedOptionKey: null, textResponse: 'Secret A' },
+                      ],
+                    },
+                  ],
+                },
+                {
+                  tierNumber: 1,
+                  status: 'COMPLETED',
+                  questions: [
+                    {
+                      question: {
+                        variants: [
+                          {
+                            faithMode: 'WITHOUT_FAITH',
+                            promptText: 'Plutôt thé ou café ?',
+                            options: [
+                              { optionKey: 'OPT_1', label: 'Café noir' },
+                              { optionKey: 'OPT_2', label: 'Thé vert' },
+                            ],
+                          },
+                        ],
+                      },
+                      answers: [
+                        { authorUserId: USER_A, selectedOptionKey: 'OPT_1', textResponse: null },
+                        { authorUserId: USER_B, selectedOptionKey: 'OPT_2', textResponse: 'Matcha !' },
+                      ],
+                    },
+                    {
+                      question: {
+                        variants: [
+                          {
+                            faithMode: 'WITHOUT_FAITH',
+                            promptText: 'Sortie du vendredi ?',
+                            options: [{ optionKey: 'OPT_1', label: 'Cinéma' }],
+                          },
+                        ],
+                      },
+                      answers: [
+                        { authorUserId: USER_A, selectedOptionKey: 'OPT_1', textResponse: null },
+                        { authorUserId: USER_B, selectedOptionKey: 'OPT_1', textResponse: null },
+                      ],
+                    },
+                  ],
+                },
+              ],
+              summaries: [],
+            },
+          },
+          messages: [],
+          _count: { messages: 0 },
+        }),
+      },
+      userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
+      userConsent: { findMany: jest.fn().mockResolvedValue([]) },
+    } as unknown as PrismaService;
+
+    const reader = new PrismaChatAiContextReader(prismaStub);
+    const ctx = await reader.findAiContext(CONV_ID);
+
+    expect(ctx).not.toBeNull();
+    expect(ctx?.completedTiersCount).toBe(1);
+    expect(ctx?.latestCompletedTierHighlights).toEqual([
+      {
+        tierNumber: 1,
+        promptText: 'Plutôt thé ou café ?',
+        answerA: 'Café noir',
+        answerB: 'Thé vert — Matcha !',
+        aligned: false,
+      },
+      {
+        tierNumber: 1,
+        promptText: 'Sortie du vendredi ?',
+        answerA: 'Cinéma',
+        answerB: 'Cinéma',
+        aligned: true,
+      },
+    ]);
   });
 
   it('respects aiCompanionEnabled=false for proactive nudges and updates state via ToggleAiCompanionUseCase', async () => {

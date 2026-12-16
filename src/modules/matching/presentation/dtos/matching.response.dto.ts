@@ -184,6 +184,9 @@ export class MatchItemViewDto {
   @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
   conversationId!: string | null;
 
+  @ApiProperty()
+  hasPendingJourneyTurn!: boolean;
+
   @ApiProperty({ enum: MATCH_MODES })
   effectiveMode!: MatchMode;
 

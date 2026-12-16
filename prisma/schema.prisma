@@ -108,6 +108,13 @@ enum MessageSenderType {
   AI_COMPANION
 }
 
+enum MessageMediaType {
+  TEXT
+  IMAGE
+  AUDIO
+  VIDEO
+}
+
 enum QuestionType {
   CHOICE_WITH_NOTE
   SINGLE_CHOICE
@@ -592,6 +599,11 @@ model Message {
   senderId         String?           @map("sender_id") @db.Uuid
   senderType       MessageSenderType @default(USER) @map("sender_type")
   replyToMessageId String?           @map("reply_to_message_id") @db.Uuid
+  mediaType        MessageMediaType  @default(TEXT) @map("media_type")
+  mediaKey         String?           @map("media_key") @db.VarChar(512)
+  mediaMimeType    String?           @map("media_mime_type") @db.VarChar(128)
+  mediaSizeBytes   Int?              @map("media_size_bytes")
+  mediaDurationMs  Int?              @map("media_duration_ms")
   body             String            @db.VarChar(2000)
   readAt           DateTime?         @map("read_at") @db.Timestamptz(6)
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)

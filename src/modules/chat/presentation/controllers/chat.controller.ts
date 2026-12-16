@@ -10,9 +10,14 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiOkResponse,
@@ -28,13 +33,16 @@ import { AuthenticatedUser } from '../../../../shared/infrastructure/auth/jwt-pa
 import { ListConversationsUseCase } from '../../application/use-cases/list-conversations.use-case';
 import { ListMessagesUseCase } from '../../application/use-cases/list-messages.use-case';
 import { MarkMessagesReadUseCase } from '../../application/use-cases/mark-messages-read.use-case';
+import { SendMediaMessageUseCase } from '../../application/use-cases/send-media-message.use-case';
 import { SendMessageUseCase } from '../../application/use-cases/send-message.use-case';
 import { ToggleAiCompanionUseCase } from '../../application/use-cases/toggle-ai-companion.use-case';
 import { TriggerAiChatPromptUseCase } from '../../application/use-cases/trigger-ai-chat-prompt.use-case';
+import { InvalidMediaUploadError } from '../../domain/errors/chat.errors';
 import {
   ListConversationsQueryDto,
   ListMessagesQueryDto,
   MarkReadRequestDto,
+  SendMediaMessageRequestDto,
   SendMessageRequestDto,
   ToggleAiCompanionRequestDto,
   TriggerAiPromptRequestDto,
@@ -63,6 +71,7 @@ export class ChatController {
     private readonly markMessagesReadUseCase: MarkMessagesReadUseCase,
     private readonly triggerAiChatPromptUseCase?: TriggerAiChatPromptUseCase,
     private readonly toggleAiCompanionUseCase?: ToggleAiCompanionUseCase,
+    private readonly sendMediaMessageUseCase?: SendMediaMessageUseCase,
   ) {}
 
   @Get()
@@ -141,6 +150,82 @@ export class ChatController {
       senderType: created.senderType,
       replyToMessageId: created.replyToMessageId ?? null,
       replyTo: created.replyTo ?? null,
+      mediaType: created.mediaType,
+      mediaUrl: created.mediaUrl,
+      mediaMimeType: created.mediaMimeType,
+      mediaSizeBytes: created.mediaSizeBytes,
+      mediaDurationMs: created.mediaDurationMs,
+      body: created.body,
+      readAt: created.readAt,
+      createdAt: created.createdAt,
+    };
+  }
+
+  @Post(':conversationId/media')
+  @HttpCode(HttpStatus.CREATED)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 35 * 1024 * 1024 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    operationId: 'chat_sendMediaMessage',
+    summary: 'Envoie un média (photo, audio vocal ou vidéo) via Cloudflare R2',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file', 'mediaType'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        mediaType: { type: 'string', enum: ['IMAGE', 'AUDIO', 'VIDEO'] },
+        caption: { type: 'string', nullable: true, maxLength: 2000 },
+        durationMs: { type: 'integer', nullable: true, minimum: 0 },
+        replyToMessageId: { type: 'string', format: 'uuid', nullable: true },
+        clientMessageId: { type: 'string', maxLength: 64 },
+      },
+    },
+  })
+  @ApiCreatedResponse({ type: MessageViewDto })
+  async sendMediaMessage(
+    @CurrentUser() user: AuthenticatedUser | undefined,
+    @Param('conversationId', conversationUuidPipe) conversationId: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() body: SendMediaMessageRequestDto,
+  ): Promise<MessageViewDto> {
+    if (!user) {
+      throw new UnauthorizedDomainError('UNAUTHORIZED', 'Authentification requise.');
+    }
+    if (!this.sendMediaMessageUseCase) {
+      throw new ForbiddenDomainError('FORBIDDEN', 'Envoi de médias indisponible.');
+    }
+    if (!file || !file.buffer) {
+      throw new InvalidMediaUploadError('Aucun fichier média fourni.');
+    }
+
+    const created = await this.sendMediaMessageUseCase.execute({
+      userId: user.userId,
+      conversationId,
+      mediaType: body.mediaType,
+      fileBuffer: file.buffer,
+      mimeType: file.mimetype,
+      sizeBytes: file.size,
+      originalName: file.originalname,
+      caption: body.caption ?? null,
+      durationMs: body.durationMs ?? null,
+      replyToMessageId: body.replyToMessageId ?? null,
+      clientMessageId: body.clientMessageId,
+    });
+
+    return {
+      messageId: created.messageId,
+      conversationId: created.conversationId,
+      senderId: created.senderId,
+      senderType: created.senderType,
+      replyToMessageId: created.replyToMessageId ?? null,
+      replyTo: created.replyTo ?? null,
+      mediaType: created.mediaType,
+      mediaUrl: created.mediaUrl,
+      mediaMimeType: created.mediaMimeType,
+      mediaSizeBytes: created.mediaSizeBytes,
+      mediaDurationMs: created.mediaDurationMs,
       body: created.body,
       readAt: created.readAt,
       createdAt: created.createdAt,

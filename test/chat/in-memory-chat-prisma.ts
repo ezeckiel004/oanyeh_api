@@ -68,6 +68,11 @@ export interface MockChatMessage {
   senderId: string | null;
   senderType?: 'USER' | 'AI_COMPANION';
   replyToMessageId?: string | null;
+  mediaType?: 'TEXT' | 'IMAGE' | 'AUDIO' | 'VIDEO';
+  mediaKey?: string | null;
+  mediaMimeType?: string | null;
+  mediaSizeBytes?: number | null;
+  mediaDurationMs?: number | null;
   body: string;
   readAt: Date | null;
   createdAt: Date;
@@ -282,7 +287,7 @@ export class InMemoryChatPrismaMock {
         const userB = this.users.get(conv.participantBId)!;
         return {
           ...conv,
-          messages: msgs.slice(0, 1),
+          messages: msgs.slice(0, 1).map((m) => this.decorateMessage(m)),
           participantA: {
             id: userA.id,
             birthDate: userA.birthDate,
@@ -354,6 +359,7 @@ export class InMemoryChatPrismaMock {
     findMany: async (args: {
       where: {
         conversationId?: string | { in: string[] };
+        senderType?: 'USER' | 'AI_COMPANION';
         senderId?: { not: string };
         readAt?: null;
         OR?: Array<{
@@ -370,6 +376,12 @@ export class InMemoryChatPrismaMock {
       } else if (args.where.conversationId && 'in' in args.where.conversationId) {
         const set = new Set(args.where.conversationId.in);
         rows = rows.filter((m) => set.has(m.conversationId));
+      }
+      if (args.where.senderType) {
+        const expectedType = args.where.senderType;
+        rows = rows.filter(
+          (m) => (m.senderType ?? (m.senderId ? 'USER' : 'AI_COMPANION')) === expectedType,
+        );
       }
       if (args.where.senderId?.not) {
         rows = rows.filter((m) => m.senderId !== args.where.senderId!.not);
@@ -403,6 +415,11 @@ export class InMemoryChatPrismaMock {
         senderId: string | null;
         senderType?: 'USER' | 'AI_COMPANION';
         replyToMessageId?: string | null;
+        mediaType?: 'TEXT' | 'IMAGE' | 'AUDIO' | 'VIDEO';
+        mediaKey?: string | null;
+        mediaMimeType?: string | null;
+        mediaSizeBytes?: number | null;
+        mediaDurationMs?: number | null;
         body: string;
         createdAt: Date;
       };
@@ -414,6 +431,11 @@ export class InMemoryChatPrismaMock {
         senderId: args.data.senderId,
         senderType,
         replyToMessageId: args.data.replyToMessageId ?? null,
+        mediaType: args.data.mediaType ?? 'TEXT',
+        mediaKey: args.data.mediaKey ?? null,
+        mediaMimeType: args.data.mediaMimeType ?? null,
+        mediaSizeBytes: args.data.mediaSizeBytes ?? null,
+        mediaDurationMs: args.data.mediaDurationMs ?? null,
         body: args.data.body,
         readAt: null,
         createdAt: args.data.createdAt,
@@ -499,6 +521,11 @@ export class InMemoryChatPrismaMock {
       ...msg,
       senderType: msg.senderType ?? (msg.senderId ? 'USER' : 'AI_COMPANION'),
       replyToMessageId: msg.replyToMessageId ?? null,
+      mediaType: msg.mediaType ?? ('TEXT' as const),
+      mediaKey: msg.mediaKey ?? null,
+      mediaMimeType: msg.mediaMimeType ?? null,
+      mediaSizeBytes: msg.mediaSizeBytes ?? null,
+      mediaDurationMs: msg.mediaDurationMs ?? null,
       replyTo: parent
         ? {
             id: parent.id,

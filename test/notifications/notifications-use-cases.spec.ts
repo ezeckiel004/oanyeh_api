@@ -295,4 +295,130 @@ describe('Notifications Module Use-Cases (unit)', () => {
       },
     });
   });
+
+  it('formats rich push previews for AUDIO, IMAGE, and VIDEO chat messages', async () => {
+    const { tokenRepo, contextReader, pushSender } = createMocks();
+    tokenRepo.findTokensByUserIds.mockResolvedValue(new Map([[BOB, [TOKEN_BOB]]]));
+
+    const handler = new HandlePushDomainEventsUseCase(tokenRepo, contextReader, pushSender);
+
+    // 1. Audio with duration -> 🎤 Message vocal (0:14)
+    (contextReader.findChatMessageNotificationContext as jest.Mock).mockResolvedValueOnce({
+      senderDisplayName: 'Alice',
+      senderAvatarUrl: null,
+      messagePreview: '🎤 Message vocal',
+      mediaType: 'AUDIO',
+      mediaDurationMs: 14000,
+    });
+    await handler.onChatMessageCreated({
+      messageId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
+      conversationId: CONV_ID,
+      senderId: ALICE,
+      recipientId: BOB,
+      createdAt: FIXED_NOW,
+    });
+    expect(pushSender.sendToTokens).toHaveBeenLastCalledWith(
+      [TOKEN_BOB],
+      expect.objectContaining({ title: 'Alice', body: '🎤 Message vocal (0:14)' }),
+    );
+
+    // 2. Audio without duration -> 🎤 Message vocal
+    (contextReader.findChatMessageNotificationContext as jest.Mock).mockResolvedValueOnce({
+      senderDisplayName: 'Alice',
+      senderAvatarUrl: null,
+      messagePreview: '🎤 Message vocal',
+      mediaType: 'AUDIO',
+      mediaDurationMs: null,
+    });
+    await handler.onChatMessageCreated({
+      messageId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2',
+      conversationId: CONV_ID,
+      senderId: ALICE,
+      recipientId: BOB,
+      createdAt: FIXED_NOW,
+    });
+    expect(pushSender.sendToTokens).toHaveBeenLastCalledWith(
+      [TOKEN_BOB],
+      expect.objectContaining({ title: 'Alice', body: '🎤 Message vocal' }),
+    );
+
+    // 3. Image default -> 📷 Photo
+    (contextReader.findChatMessageNotificationContext as jest.Mock).mockResolvedValueOnce({
+      senderDisplayName: 'Alice',
+      senderAvatarUrl: null,
+      messagePreview: '📷 Photo',
+      mediaType: 'IMAGE',
+      mediaDurationMs: null,
+    });
+    await handler.onChatMessageCreated({
+      messageId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd3',
+      conversationId: CONV_ID,
+      senderId: ALICE,
+      recipientId: BOB,
+      createdAt: FIXED_NOW,
+    });
+    expect(pushSender.sendToTokens).toHaveBeenLastCalledWith(
+      [TOKEN_BOB],
+      expect.objectContaining({ title: 'Alice', body: '📷 Photo' }),
+    );
+
+    // 4. Image with custom caption -> 📷 <caption...>
+    (contextReader.findChatMessageNotificationContext as jest.Mock).mockResolvedValueOnce({
+      senderDisplayName: 'Alice',
+      senderAvatarUrl: null,
+      messagePreview: 'Regarde ce coucher de soleil !',
+      mediaType: 'IMAGE',
+      mediaDurationMs: null,
+    });
+    await handler.onChatMessageCreated({
+      messageId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd4',
+      conversationId: CONV_ID,
+      senderId: ALICE,
+      recipientId: BOB,
+      createdAt: FIXED_NOW,
+    });
+    expect(pushSender.sendToTokens).toHaveBeenLastCalledWith(
+      [TOKEN_BOB],
+      expect.objectContaining({ title: 'Alice', body: '📷 Regarde ce coucher de soleil !' }),
+    );
+
+    // 5. Video default & custom caption
+    (contextReader.findChatMessageNotificationContext as jest.Mock).mockResolvedValueOnce({
+      senderDisplayName: 'Alice',
+      senderAvatarUrl: null,
+      messagePreview: '🎬 Vidéo',
+      mediaType: 'VIDEO',
+      mediaDurationMs: 8500,
+    });
+    await handler.onChatMessageCreated({
+      messageId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd5',
+      conversationId: CONV_ID,
+      senderId: ALICE,
+      recipientId: BOB,
+      createdAt: FIXED_NOW,
+    });
+    expect(pushSender.sendToTokens).toHaveBeenLastCalledWith(
+      [TOKEN_BOB],
+      expect.objectContaining({ title: 'Alice', body: '🎬 Vidéo' }),
+    );
+
+    (contextReader.findChatMessageNotificationContext as jest.Mock).mockResolvedValueOnce({
+      senderDisplayName: 'Alice',
+      senderAvatarUrl: null,
+      messagePreview: 'Petit coucou de Lyon',
+      mediaType: 'VIDEO',
+      mediaDurationMs: 8500,
+    });
+    await handler.onChatMessageCreated({
+      messageId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd6',
+      conversationId: CONV_ID,
+      senderId: ALICE,
+      recipientId: BOB,
+      createdAt: FIXED_NOW,
+    });
+    expect(pushSender.sendToTokens).toHaveBeenLastCalledWith(
+      [TOKEN_BOB],
+      expect.objectContaining({ title: 'Alice', body: '🎬 Petit coucou de Lyon' }),
+    );
+  });
 });

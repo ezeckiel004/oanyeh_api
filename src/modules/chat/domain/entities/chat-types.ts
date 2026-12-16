@@ -13,6 +13,8 @@ export type RelationshipModeType = 'DATING' | 'FRIENDSHIP' | 'BOTH';
 
 export type MessageSenderType = 'USER' | 'AI_COMPANION';
 
+export type MessageMediaType = 'TEXT' | 'IMAGE' | 'AUDIO' | 'VIDEO';
+
 export const AI_COMPANION_SENDER_ID = '00000000-0000-0000-0000-000000000000';
 
 export type AiChatPromptKind =
@@ -73,6 +75,12 @@ export interface MessageRecord {
   senderType?: MessageSenderType;
   replyToMessageId?: string | null;
   replyTo?: MessageReplyPreviewRecord | null;
+  mediaType?: MessageMediaType;
+  mediaKey?: string | null;
+  mediaUrl?: string | null;
+  mediaMimeType?: string | null;
+  mediaSizeBytes?: number | null;
+  mediaDurationMs?: number | null;
   body: string;
   readAt: Date | null;
   createdAt: Date;

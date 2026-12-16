@@ -1,4 +1,4 @@
-import { MessageRecord, MessageSenderType } from '../entities/chat-types';
+import { MessageMediaType, MessageRecord, MessageSenderType } from '../entities/chat-types';
 import { CursorPosition } from '../policies/cursor-pagination.policy';
 
 export interface CreateMessageData {
@@ -7,6 +7,11 @@ export interface CreateMessageData {
   senderId: string | null;
   senderType?: MessageSenderType;
   replyToMessageId?: string | null;
+  mediaType?: MessageMediaType;
+  mediaKey?: string | null;
+  mediaMimeType?: string | null;
+  mediaSizeBytes?: number | null;
+  mediaDurationMs?: number | null;
   body: string;
   createdAt: Date;
 }

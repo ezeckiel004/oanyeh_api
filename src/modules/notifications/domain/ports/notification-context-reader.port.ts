@@ -1,7 +1,11 @@
+export type ChatNotificationMediaType = 'TEXT' | 'IMAGE' | 'AUDIO' | 'VIDEO';
+
 export interface ChatMessageNotificationContext {
   senderDisplayName: string | null;
   senderAvatarUrl: string | null;
   messagePreview: string | null;
+  mediaType?: ChatNotificationMediaType;
+  mediaDurationMs?: number | null;
 }
 
 export interface INotificationContextReader {

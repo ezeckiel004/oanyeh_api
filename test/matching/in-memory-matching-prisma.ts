@@ -8,6 +8,7 @@ import {
   MatchMode,
   MatchStatus,
   RelationshipMode,
+  TierStatus,
 } from '@prisma/client';
 
 export interface MockUserRecord {
@@ -86,6 +87,23 @@ export interface MockDuoJourneyRecord {
   updatedAt: Date;
 }
 
+export interface MockJourneyTierProgressRecord {
+  id: string;
+  journeyId: string;
+  tierNumber: number;
+  status: TierStatus;
+  questionsCount: number;
+  unlockedAt: Date | null;
+  completedAt: Date | null;
+}
+
+export interface MockJourneyAnswerRecord {
+  id: string;
+  journeyId: string;
+  tierProgressId: string;
+  authorUserId: string;
+}
+
 export interface MockConversationRecord {
   id: string;
   matchId: string;
@@ -110,6 +128,8 @@ export class InMemoryMatchingPrismaMock {
   readonly matchDecisions: MockMatchDecisionRecord[] = [];
   readonly matches = new Map<string, MockMatchRecord>();
   readonly duoJourneys = new Map<string, MockDuoJourneyRecord>();
+  readonly tierProgresses = new Map<string, MockJourneyTierProgressRecord>();
+  readonly journeyAnswers: MockJourneyAnswerRecord[] = [];
   readonly conversations = new Map<string, MockConversationRecord>();
   readonly userBlocks: MockUserBlockRecord[] = [];
   readonly queryRawCalls: Array<{ sql: string; values: unknown[] }> = [];
@@ -122,6 +142,8 @@ export class InMemoryMatchingPrismaMock {
     this.matchDecisions.length = 0;
     this.matches.clear();
     this.duoJourneys.clear();
+    this.tierProgresses.clear();
+    this.journeyAnswers.length = 0;
     this.conversations.clear();
     this.userBlocks.length = 0;
     this.queryRawCalls.length = 0;
@@ -466,6 +488,20 @@ export class InMemoryMatchingPrismaMock {
         return sliced.map((m) => ({ ...m }));
       }
 
+      const includeRecord = args.include as {
+        journey?: {
+          select?: {
+            tiers?: {
+              select?: {
+                answers?: { where?: { authorUserId?: string } };
+              };
+            };
+          };
+        };
+      };
+      const callerUserId =
+        includeRecord?.journey?.select?.tiers?.select?.answers?.where?.authorUserId;
+
       return sliced.map((m) => {
         const journey = Array.from(this.duoJourneys.values()).find((j) => j.matchId === m.id);
         const conv = Array.from(this.conversations.values()).find((c) => c.matchId === m.id);
@@ -474,9 +510,31 @@ export class InMemoryMatchingPrismaMock {
         const uHigh = this.users.get(m.userHighId)!;
         const pHigh = this.profiles.get(m.userHighId) ?? null;
 
+        const tiers = journey
+          ? Array.from(this.tierProgresses.values())
+              .filter((t) => t.journeyId === journey.id)
+              .map((t) => ({
+                ...t,
+                answers: this.journeyAnswers
+                  .filter(
+                    (a) =>
+                      a.tierProgressId === t.id &&
+                      (!callerUserId || a.authorUserId === callerUserId),
+                  )
+                  .map((a) => ({ id: a.id })),
+              }))
+          : [];
+
         return {
           ...m,
-          journey: journey ? { id: journey.id } : null,
+          journey: journey
+            ? {
+                id: journey.id,
+                status: journey.status,
+                currentTierNumber: journey.currentTierNumber,
+                tiers,
+              }
+            : null,
           conversation: conv ? { id: conv.id } : null,
           userLow: {
             id: uLow.id,

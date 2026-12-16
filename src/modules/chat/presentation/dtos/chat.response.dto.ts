@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   FaithPreferenceType,
+  MessageMediaType,
   MessageSenderType,
   RelationshipModeType,
 } from '../../domain/entities/chat-types';
@@ -8,6 +9,7 @@ import {
 const RELATIONSHIP_MODES: readonly RelationshipModeType[] = ['DATING', 'FRIENDSHIP', 'BOTH'];
 const FAITH_PREFERENCES: readonly FaithPreferenceType[] = ['WITH_FAITH', 'WITHOUT_FAITH'];
 const MESSAGE_SENDER_TYPES: readonly MessageSenderType[] = ['USER', 'AI_COMPANION'];
+const MESSAGE_MEDIA_TYPES: readonly MessageMediaType[] = ['TEXT', 'IMAGE', 'AUDIO', 'VIDEO'];
 
 export class ChatPagePaginationMetaDto {
   @ApiProperty()
@@ -96,6 +98,21 @@ export class MessageViewDto {
 
   @ApiPropertyOptional({ type: MessageReplyPreviewDto, nullable: true })
   replyTo?: MessageReplyPreviewDto | null;
+
+  @ApiProperty({ enum: MESSAGE_MEDIA_TYPES, default: 'TEXT' })
+  mediaType!: MessageMediaType;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  mediaUrl!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  mediaMimeType!: string | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  mediaSizeBytes!: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  mediaDurationMs!: number | null;
 
   @ApiProperty()
   body!: string;

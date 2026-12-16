@@ -2,6 +2,7 @@ import { CursorPaginationMeta, PagePaginationMeta } from '../../../../shared/dom
 import {
   AiChatPromptKind,
   FaithPreferenceType,
+  MessageMediaType,
   MessageSenderType,
   RelationshipModeType,
 } from '../../domain/entities/chat-types';
@@ -21,6 +22,11 @@ export interface MessageViewOutput {
   senderType: MessageSenderType;
   replyToMessageId?: string | null;
   replyTo?: MessageReplyPreviewOutput | null;
+  mediaType: MessageMediaType;
+  mediaUrl: string | null;
+  mediaMimeType: string | null;
+  mediaSizeBytes: number | null;
+  mediaDurationMs: number | null;
   body: string;
   readAt: string | null;
   createdAt: string;
@@ -104,6 +110,24 @@ export interface SendMessageInput {
 }
 
 export interface SendMessageOutput extends MessageViewOutput {
+  clientMessageId?: string;
+}
+
+export interface SendMediaMessageInput {
+  userId: string;
+  conversationId: string;
+  mediaType: 'IMAGE' | 'AUDIO' | 'VIDEO';
+  fileBuffer: Buffer;
+  mimeType: string;
+  sizeBytes: number;
+  originalName?: string;
+  caption?: string | null;
+  durationMs?: number | null;
+  replyToMessageId?: string | null;
+  clientMessageId?: string;
+}
+
+export interface SendMediaMessageOutput extends MessageViewOutput {
   clientMessageId?: string;
 }
 

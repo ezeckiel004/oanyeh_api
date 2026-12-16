@@ -921,4 +921,93 @@ describe('Matching Use-Cases (Unit)', () => {
     expect(res.decision).toBe('INTERESTED');
     expect(res.isMutualMatch).toBe(false);
   });
+
+  it('computes hasPendingJourneyTurn accurately on active matches', async () => {
+    prismaMock.seedUserAndProfile({ id: SARAH_ID }, { displayName: 'Sarah' });
+    prismaMock.seedUserAndProfile({ id: DAVID_ID }, { displayName: 'David' });
+
+    prismaMock.matches.set('m-turn', {
+      id: 'm-turn',
+      userLowId: SARAH_ID,
+      userHighId: DAVID_ID,
+      effectiveMode: 'DATING',
+      status: 'ACTIVE',
+      matchedAt: clock.now(),
+      closedAt: null,
+      closedById: null,
+    });
+
+    // No journey yet -> false
+    let res = await listMatchesUseCase.execute({ userId: SARAH_ID });
+    expect(res.items[0].hasPendingJourneyTurn).toBe(false);
+
+    // Active journey with IN_PROGRESS tier 1 (5 questions) and 0 answers by Sarah -> true
+    prismaMock.duoJourneys.set('j-turn', {
+      id: 'j-turn',
+      matchId: 'm-turn',
+      participantAId: SARAH_ID,
+      participantBId: DAVID_ID,
+      mode: 'DATING',
+      faithMode: 'WITHOUT_FAITH',
+      status: 'ACTIVE',
+      currentTierNumber: 1,
+      totalTiers: 30,
+      startedAt: clock.now(),
+      completedAt: null,
+      updatedAt: clock.now(),
+    });
+    prismaMock.tierProgresses.set('tp-1', {
+      id: 'tp-1',
+      journeyId: 'j-turn',
+      tierNumber: 1,
+      status: 'IN_PROGRESS',
+      questionsCount: 5,
+      unlockedAt: clock.now(),
+      completedAt: null,
+    });
+
+    res = await listMatchesUseCase.execute({ userId: SARAH_ID });
+    expect(res.items[0].hasPendingJourneyTurn).toBe(true);
+
+    // Sarah answers all 5 questions -> false for Sarah, still true for David
+    for (let i = 1; i <= 5; i += 1) {
+      prismaMock.journeyAnswers.push({
+        id: `ans-${i}`,
+        journeyId: 'j-turn',
+        tierProgressId: 'tp-1',
+        authorUserId: SARAH_ID,
+      });
+    }
+    res = await listMatchesUseCase.execute({ userId: SARAH_ID });
+    expect(res.items[0].hasPendingJourneyTurn).toBe(false);
+
+    const davidRes = await listMatchesUseCase.execute({ userId: DAVID_ID });
+    expect(davidRes.items[0].hasPendingJourneyTurn).toBe(true);
+
+    // Advance to tier 3 with 2 tiers already COMPLETED today -> false (daily limit 2 reached)
+    prismaMock.duoJourneys.get('j-turn')!.currentTierNumber = 3;
+    prismaMock.tierProgresses.get('tp-1')!.status = 'COMPLETED';
+    prismaMock.tierProgresses.get('tp-1')!.completedAt = new Date('2026-11-28T09:00:00.000Z');
+    prismaMock.tierProgresses.set('tp-2', {
+      id: 'tp-2',
+      journeyId: 'j-turn',
+      tierNumber: 2,
+      status: 'COMPLETED',
+      questionsCount: 5,
+      unlockedAt: clock.now(),
+      completedAt: new Date('2026-11-28T10:00:00.000Z'),
+    });
+    prismaMock.tierProgresses.set('tp-3', {
+      id: 'tp-3',
+      journeyId: 'j-turn',
+      tierNumber: 3,
+      status: 'IN_PROGRESS',
+      questionsCount: 5,
+      unlockedAt: clock.now(),
+      completedAt: null,
+    });
+
+    const limitReachedRes = await listMatchesUseCase.execute({ userId: DAVID_ID });
+    expect(limitReachedRes.items[0].hasPendingJourneyTurn).toBe(false);
+  });
 });
