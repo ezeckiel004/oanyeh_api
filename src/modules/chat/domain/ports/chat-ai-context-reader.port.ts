@@ -28,6 +28,8 @@ export interface ChatAiContextData {
   matchId: string;
   participantAId: string;
   participantBId: string;
+  participantADisplayName?: string | null;
+  participantBDisplayName?: string | null;
   mode: MatchModeType;
   isReadOnly: boolean;
   isBlockedOrClosed: boolean;
@@ -40,6 +42,7 @@ export interface ChatAiContextData {
   totalTiers: number;
   completedSummaries: ChatAiCompletedTierSummaryItem[];
   latestCompletedTierHighlights?: ChatAiTierHighlight[];
+  allCompletedTierHistory?: ChatAiTierHighlight[];
   recentMessages: ChatAiMessageSample[];
 }
 

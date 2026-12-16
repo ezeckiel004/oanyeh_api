@@ -272,12 +272,12 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
     expect(callOptions.maxOutputTokens).toBe(180);
     const sentPayload = JSON.parse(callOptions.userPrompt);
     expect(sentPayload.completedSummaries).toHaveLength(1);
-    expect(sentPayload.latestCompletedTierHighlights).toHaveLength(1);
+    expect(sentPayload.completedTierQuestionsAndAnswers).toHaveLength(1);
     expect(sentPayload.latestHumanMessage.text).toBe('Avec grand plaisir, j’adore ça !');
     expect(sentPayload.recentMessages).toHaveLength(2);
   });
 
-  it('LlmChatCompanionAdapter retries once on forbidden verdict term and caps CUSTOM replies at 320 chars', async () => {
+  it('LlmChatCompanionAdapter retries once on forbidden verdict term and supports CUSTOM recall up to 750 chars', async () => {
     const llmClient = {
       isConfigured: true,
       generateText: jest
@@ -296,12 +296,87 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
     });
 
     expect((llmClient.generateText as jest.Mock).mock.calls).toHaveLength(2);
-    expect((llmClient.generateText as jest.Mock).mock.calls[0][0].maxOutputTokens).toBe(260);
-    expect(reply.length).toBeLessThanOrEqual(320);
+    expect((llmClient.generateText as jest.Mock).mock.calls[0][0].maxOutputTokens).toBe(520);
+    expect(reply.length).toBeLessThanOrEqual(750);
     expect(reply).toContain('destination');
     const sentPayload = JSON.parse((llmClient.generateText as jest.Mock).mock.calls[0][0].userPrompt);
     expect(sentPayload.completedSummaries).toHaveLength(1);
-    expect(sentPayload.latestCompletedTierHighlights).toHaveLength(1);
+    expect(sentPayload.completedTierQuestionsAndAnswers).toHaveLength(1);
+  });
+
+  it('LlmChatCompanionAdapter sends allCompletedTierHistory with participant names and preserves recall replies > 320 chars', async () => {
+    const longRecallReply =
+      'Au Palier 1 sur la question « Plutôt thé ou café ? », Zeki avait répondu Café noir et Ingrid avait répondu Thé vert — Matcha !. Et au Palier 2 sur « Week-end idéal en duo ? », Zeki avait choisi Roadtrip spontané sans itinéraire fixe tandis qu’Ingrid avait opté pour Maison calme avec cuisine maison.';
+    expect(longRecallReply.length).toBeGreaterThan(280);
+
+    const exactLongRecallReply =
+      `${longRecallReply} Bref, vous équilibrez déjà très bien l’improvisation et le cocooning quand on relit vos anciens paliers !`;
+    expect(exactLongRecallReply.length).toBeGreaterThan(320);
+    expect(exactLongRecallReply.length).toBeLessThanOrEqual(750);
+
+    const llmClient = {
+      isConfigured: true,
+      generateText: jest.fn().mockResolvedValueOnce(exactLongRecallReply),
+    } as unknown as LlmJsonClient;
+
+    const adapter = new LlmChatCompanionAdapter(llmClient);
+    const reply = await adapter.generateReply({
+      context: makeAiContext({
+        participantADisplayName: 'Zeki',
+        participantBDisplayName: 'Ingrid',
+        completedTiersCount: 2,
+        allCompletedTierHistory: [
+          {
+            tierNumber: 1,
+            promptText: 'Plutôt thé ou café ?',
+            answerA: 'Café noir',
+            answerB: 'Thé vert — Matcha !',
+            aligned: false,
+          },
+          {
+            tierNumber: 2,
+            promptText: 'Week-end idéal en duo ?',
+            answerA: 'Roadtrip spontané',
+            answerB: 'Maison calme',
+            aligned: false,
+          },
+        ],
+        recentMessages: [
+          {
+            senderRole: 'PARTICIPANT_A',
+            body: '@Oanyeh on a oublié ce qu’on avait répondu au Palier 1 et au Palier 2 !',
+            createdAt: FIXED_NOW,
+          },
+        ],
+      }),
+      promptKind: 'CUSTOM',
+      userPrompt: '@Oanyeh on a oublié ce qu’on avait répondu au Palier 1 et au Palier 2 !',
+    });
+
+    const callOptions = (llmClient.generateText as jest.Mock).mock.calls[0][0];
+    expect(callOptions.maxOutputTokens).toBe(520);
+    expect(callOptions.systemPrompt).toContain('Zeki');
+    expect(callOptions.systemPrompt).toContain('Ingrid');
+    const sentPayload = JSON.parse(callOptions.userPrompt);
+    expect(sentPayload.participants).toEqual({ memberA: 'Zeki', memberB: 'Ingrid' });
+    expect(sentPayload.completedTierQuestionsAndAnswers).toEqual([
+      {
+        tierNumber: 1,
+        question: 'Plutôt thé ou café ?',
+        Zeki: 'Café noir',
+        Ingrid: 'Thé vert — Matcha !',
+        aligned: false,
+      },
+      {
+        tierNumber: 2,
+        question: 'Week-end idéal en duo ?',
+        Zeki: 'Roadtrip spontané',
+        Ingrid: 'Maison calme',
+        aligned: false,
+      },
+    ]);
+    expect(sentPayload.latestHumanMessage.speaker).toBe('Zeki');
+    expect(reply).toBe(exactLongRecallReply);
   });
 
   it('LlmChatCompanionAdapter falls back cleanly to brief human reply (<= 220 chars) when unconfigured or on provider error', async () => {
@@ -419,7 +494,7 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
 
     expect(ctx).not.toBeNull();
     expect(ctx?.completedTiersCount).toBe(1);
-    expect(ctx?.latestCompletedTierHighlights).toEqual([
+    expect(ctx?.allCompletedTierHistory).toEqual([
       {
         tierNumber: 1,
         promptText: 'Plutôt thé ou café ?',
@@ -433,6 +508,132 @@ describe('Chat AI Companion « Oanyeh » (unit)', () => {
         answerA: 'Cinéma',
         answerB: 'Cinéma',
         aligned: true,
+      },
+    ]);
+    expect(ctx?.latestCompletedTierHighlights).toEqual(ctx?.allCompletedTierHistory);
+  });
+
+  it('PrismaChatAiContextReader loads ALL completed tiers chronologically with participant names and excludes IN_PROGRESS tiers (R1)', async () => {
+    const prismaStub = {
+      conversation: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: CONV_ID,
+          matchId: MATCH_ID,
+          participantAId: USER_A,
+          participantBId: USER_B,
+          participantA: { profile: { displayName: 'Zeki' } },
+          participantB: { profile: { displayName: 'Ingrid' } },
+          isReadOnly: false,
+          aiCompanionEnabled: true,
+          lastAiMessageAt: null,
+          match: {
+            status: 'ACTIVE',
+            effectiveMode: 'DATING',
+            journey: {
+              faithMode: 'WITHOUT_FAITH',
+              totalTiers: 30,
+              tiers: [
+                {
+                  tierNumber: 2,
+                  status: 'COMPLETED',
+                  questions: [
+                    {
+                      question: {
+                        variants: [
+                          {
+                            faithMode: 'WITHOUT_FAITH',
+                            promptText: 'Plutôt ville ou campagne ?',
+                            options: [
+                              { optionKey: 'OPT_1', label: 'Ville animée' },
+                              { optionKey: 'OPT_2', label: 'Campagne calme' },
+                            ],
+                          },
+                        ],
+                      },
+                      answers: [
+                        { authorUserId: USER_A, selectedOptionKey: 'OPT_1', textResponse: null },
+                        { authorUserId: USER_B, selectedOptionKey: 'OPT_2', textResponse: 'Pour respirer' },
+                      ],
+                    },
+                  ],
+                },
+                {
+                  tierNumber: 1,
+                  status: 'COMPLETED',
+                  questions: [
+                    {
+                      question: {
+                        variants: [
+                          {
+                            faithMode: 'WITHOUT_FAITH',
+                            promptText: 'Premier voyage ensemble ?',
+                            options: [],
+                          },
+                        ],
+                      },
+                      answers: [
+                        { authorUserId: USER_A, selectedOptionKey: null, textResponse: 'Dakar' },
+                        { authorUserId: USER_B, selectedOptionKey: null, textResponse: 'Lisbonne' },
+                      ],
+                    },
+                  ],
+                },
+                {
+                  tierNumber: 3,
+                  status: 'IN_PROGRESS',
+                  questions: [
+                    {
+                      question: {
+                        variants: [{ faithMode: 'WITHOUT_FAITH', promptText: 'Secret palier 3', options: [] }],
+                      },
+                      answers: [
+                        { authorUserId: USER_A, selectedOptionKey: null, textResponse: 'Réponse secrète' },
+                      ],
+                    },
+                  ],
+                },
+              ],
+              summaries: [],
+            },
+          },
+          messages: [],
+          _count: { messages: 0 },
+        }),
+      },
+      userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
+      userConsent: { findMany: jest.fn().mockResolvedValue([]) },
+    } as unknown as PrismaService;
+
+    const reader = new PrismaChatAiContextReader(prismaStub);
+    const ctx = await reader.findAiContext(CONV_ID);
+
+    expect(ctx).not.toBeNull();
+    expect(ctx?.participantADisplayName).toBe('Zeki');
+    expect(ctx?.participantBDisplayName).toBe('Ingrid');
+    expect(ctx?.completedTiersCount).toBe(2);
+    expect(ctx?.allCompletedTierHistory).toEqual([
+      {
+        tierNumber: 1,
+        promptText: 'Premier voyage ensemble ?',
+        answerA: 'Dakar',
+        answerB: 'Lisbonne',
+        aligned: false,
+      },
+      {
+        tierNumber: 2,
+        promptText: 'Plutôt ville ou campagne ?',
+        answerA: 'Ville animée',
+        answerB: 'Campagne calme — Pour respirer',
+        aligned: false,
+      },
+    ]);
+    expect(ctx?.latestCompletedTierHighlights).toEqual([
+      {
+        tierNumber: 2,
+        promptText: 'Plutôt ville ou campagne ?',
+        answerA: 'Ville animée',
+        answerB: 'Campagne calme — Pour respirer',
+        aligned: false,
       },
     ]);
   });

@@ -18,6 +18,7 @@ const FORBIDDEN_VERDICT_TERMS = [
 
 const NUDGE_MAX_CHARS = 220;
 const STANDARD_MAX_CHARS = 320;
+const CUSTOM_MAX_CHARS = 750;
 
 export class LlmChatCompanionAdapter implements IAiChatCompanionPort {
   constructor(
@@ -43,14 +44,15 @@ export class LlmChatCompanionAdapter implements IAiChatCompanionPort {
     const systemPrompt = buildChatSystemPrompt(input);
     const userPrompt = buildChatUserPrompt(input);
     const maxChars = maxCharsForPromptKind(input.promptKind);
-    const maxOutputTokens = input.promptKind === 'GENTLE_NUDGE' ? 180 : 260;
+    const maxOutputTokens =
+      input.promptKind === 'GENTLE_NUDGE' ? 180 : input.promptKind === 'CUSTOM' ? 520 : 260;
 
     try {
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const retrySuffix =
           attempt === 0
             ? ''
-            : `\nContrainte importante : réponds en 1 à 2 phrases très courtes en français parlé naturel (${maxChars} caractères max), sans aucun mot de jugement ni formule robotique.`;
+            : `\nContrainte importante : réponds en français parlé naturel (${maxChars} caractères max), sans aucun mot de jugement ni formule robotique.`;
         const reply = await this.llmClient.generateText({
           systemPrompt: `${systemPrompt}${retrySuffix}`,
           userPrompt,
@@ -66,7 +68,12 @@ export class LlmChatCompanionAdapter implements IAiChatCompanionPort {
               event: 'chat.ai_companion_generated',
               promptKind: input.promptKind,
               usedSummaries: input.context.completedSummaries.length > 0,
-              usedHighlights: (input.context.latestCompletedTierHighlights ?? []).length > 0,
+              usedHighlights:
+                (
+                  input.context.allCompletedTierHistory ??
+                  input.context.latestCompletedTierHighlights ??
+                  []
+                ).length > 0,
               replyLength: cleaned.length,
             },
             LlmChatCompanionAdapter.name,
@@ -100,7 +107,13 @@ export class LlmChatCompanionAdapter implements IAiChatCompanionPort {
 }
 
 function maxCharsForPromptKind(promptKind: AiChatPromptKind): number {
-  return promptKind === 'GENTLE_NUDGE' ? NUDGE_MAX_CHARS : STANDARD_MAX_CHARS;
+  if (promptKind === 'GENTLE_NUDGE') {
+    return NUDGE_MAX_CHARS;
+  }
+  if (promptKind === 'CUSTOM') {
+    return CUSTOM_MAX_CHARS;
+  }
+  return STANDARD_MAX_CHARS;
 }
 
 function cleanAndCapModelReply(rawReply: string, maxChars: number): string {
@@ -151,12 +164,15 @@ function isAcceptableReply(cleaned: string): boolean {
   return !FORBIDDEN_VERDICT_TERMS.some((term) => lower.includes(term));
 }
 
-function toReadableSpeaker(role: 'PARTICIPANT_A' | 'PARTICIPANT_B' | 'AI_COMPANION'): string {
+function toReadableSpeaker(
+  role: 'PARTICIPANT_A' | 'PARTICIPANT_B' | 'AI_COMPANION',
+  context?: GenerateChatCompanionMessageInput['context'],
+): string {
   switch (role) {
     case 'PARTICIPANT_A':
-      return 'Membre A';
+      return context?.participantADisplayName?.trim() || 'Membre A';
     case 'PARTICIPANT_B':
-      return 'Membre B';
+      return context?.participantBDisplayName?.trim() || 'Membre B';
     case 'AI_COMPANION':
       return 'Oanyeh';
   }
@@ -166,27 +182,36 @@ function buildChatSystemPrompt(input: GenerateChatCompanionMessageInput): string
   const modeLabel =
     input.context.mode === 'DATING' ? 'rencontre sérieuse' : 'amitié durable';
   const maxChars = maxCharsForPromptKind(input.promptKind);
+  const nameA = toReadableSpeaker('PARTICIPANT_A', input.context);
+  const nameB = toReadableSpeaker('PARTICIPANT_B', input.context);
+
+  const lengthRule =
+    input.promptKind === 'CUSTOM'
+      ? `- Si on te demande de rappeler une question ou les réponses d’un palier passé, retrouve la question exacte et les réponses de ${nameA} et ${nameB} dans \`completedTierQuestionsAndAnswers\` (STRICT MAX ${maxChars} caractères). Sinon, écris 1 à 2 phrases très courtes et naturelles.`
+      : `- Écris 1 à 2 phrases très courtes et naturelles en français parlé du quotidien (STRICT MAX ${maxChars} caractères).`;
 
   return [
     'Tu es Oanyeh : un(e) vrai(e) ami(e) vif(ve), chaleureux(se), drôle et observateur(trice) dans la discussion d’un duo sur OANYEH — jamais un assistant robotique.',
-    `Contexte : ${modeLabel}. Progression du parcours : ${input.context.completedTiersCount}/${input.context.totalTiers} paliers complétés.`,
+    `Contexte : ${modeLabel}. Participants : ${nameA} et ${nameB}. Progression du parcours : ${input.context.completedTiersCount}/${input.context.totalTiers} paliers complétés.`,
     'TON & LONGUEUR (IMPÉRATIF) :',
-    `- Écris 1 à 2 phrases très courtes et naturelles en français parlé du quotidien (STRICT MAX ${maxChars} caractères).`,
+    lengthRule,
     '- ZÉRO markdown, zéro puce, zéro formule figée ou robotique (« Je prends un moment pour… », « Votre échange est super vivant ! », « N’hésitez pas à… », « Bonne question ! »).',
     '- Ne répète jamais une tournure, blague ou question déjà présente dans `previousAiMessages`.',
     'OBJECTIF RELATIONNEL :',
     input.context.completedTiersCount === 0
       ? '- Aucun palier complété pour l’instant : reste léger(ère), réponds droit au but si on t’interpelle, ou glisse un clin d’œil complice pour lancer le Palier 1 sans insister.'
-      : '- Appuie-toi sur un élément concret de `completedSummaries` ou `latestCompletedTierHighlights` (un point commun fort OU une différence amusante/intéressante) pour les rapprocher et lancer un vrai échange entre eux.',
+      : '- Tu disposes de tout l’historique révélé dans `completedTierQuestionsAndAnswers` et `completedSummaries` : appuie-toi sur un élément concret (point commun ou différence) pour les rapprocher, ou rappelle fidèlement la question et leurs deux réponses quand ils te le demandent.',
     'GARDE-FOUS :',
-    '- R1 : Ne révèle ni n’invente aucune réponse d’un palier non encore complété.',
+    '- R1 : Ne révèle ni n’invente aucune question ou réponse d’un palier non encore complété (en dehors de `completedTierQuestionsAndAnswers`).',
     '- R5 : Zéro jugement moral, zéro verdict, zéro note de compatibilité.',
-    '- R7 : Utilise le vouvoiement collectif (« vous deux ») sans jamais inventer de prénoms ni citer de données personnelles.',
+    `- R7 : Utilise le vouvoiement collectif (« vous deux ») ou uniquement les prénoms/pseudos fournis (${nameA} et ${nameB}), sans jamais inventer de prénoms ni citer de données personnelles (email, téléphone).`,
   ].join('\n');
 }
 
 function buildChatUserPrompt(input: GenerateChatCompanionMessageInput): string {
   const hasCompletedTiers = input.context.completedTiersCount >= 1;
+  const nameA = toReadableSpeaker('PARTICIPANT_A', input.context);
+  const nameB = toReadableSpeaker('PARTICIPANT_B', input.context);
 
   const instruction = (() => {
     switch (input.promptKind) {
@@ -196,26 +221,26 @@ function buildChatUserPrompt(input: GenerateChatCompanionMessageInput): string {
         return `Ils viennent de révéler le Palier ${input.focusTierNumber ?? input.context.completedTiersCount}. Réagis en 1 à 2 phrases sur une vraie convergence ou différence de ce palier pour lancer le débrief entre eux.`;
       case 'ICEBREAKER':
         return hasCompletedTiers
-          ? 'Propose une piste de discussion directe et amusante inspirée de leur échange ou d’un détail de `latestCompletedTierHighlights` / `completedSummaries`.'
+          ? 'Propose une piste de discussion directe et amusante inspirée de leur échange ou d’un détail de `completedTierQuestionsAndAnswers` / `completedSummaries`.'
           : 'Lance un brise-glace spontané et léger collé à l’ambiance de leurs messages récents.';
       case 'FUN_QUESTION':
         return 'Pose une question drôle ou un petit dilemme original (1 à 2 phrases max) dans le ton de leur conversation.';
       case 'JOURNEY_REFLECT':
         return hasCompletedTiers
-          ? 'Rebondis sur un point précis où ils se rejoignent ou divergent dans `latestCompletedTierHighlights` ou `completedSummaries` pour nourrir leur complicité.'
+          ? 'Rebondis sur un point précis où ils se rejoignent ou divergent dans `completedTierQuestionsAndAnswers` ou `completedSummaries` pour nourrir leur complicité.'
           : 'Rebondis sur ce qu’ils viennent de se dire et invite-les en douceur à tenter le Palier 1 pour se découvrir encore plus.';
       case 'GENTLE_NUDGE':
         return hasCompletedTiers
-          ? 'Interviens brièvement (1 à 2 phrases, max 220 caractères) : rebondis sur `latestHumanMessage` et fais un pont naturel avec un point commun ou un écart concret tiré de `latestCompletedTierHighlights` / `completedSummaries`.'
+          ? 'Interviens brièvement (1 à 2 phrases, max 220 caractères) : rebondis sur `latestHumanMessage` et fais un pont naturel avec un point commun ou un écart concret tiré de `completedTierQuestionsAndAnswers` / `completedSummaries`.'
           : 'Interviens brièvement (1 à 2 phrases, max 220 caractères) : rebondis avec humour sur `latestHumanMessage` et glisse un clin d’œil léger pour lancer le Palier 1 sans forcer.';
       case 'CUSTOM':
-        return `On t’interpelle directement (« ${(input.userPrompt ?? '').slice(0, 350)} »). Réponds directement avec esprit et naturel en 1 à 2 phrases courtes, ancrées dans le fil et leurs paliers révélés si utile.`;
+        return `On t’interpelle directement (« ${(input.userPrompt ?? '').slice(0, 350)} »). Si on te demande de retrouver une question ou ce que chacun a répondu dans un palier précédent, cherche dans \`completedTierQuestionsAndAnswers\` et restitue fidèlement la question posée ainsi que la réponse de ${nameA} et celle de ${nameB}. Sinon, réponds directement avec esprit et naturel en 1 à 2 phrases courtes.`;
     }
   })();
 
   const recentSample = input.context.recentMessages.slice(-15);
   const recentMessages = recentSample.map((m) => ({
-    speaker: toReadableSpeaker(m.senderRole),
+    speaker: toReadableSpeaker(m.senderRole, input.context),
     text: m.body.slice(0, 320),
   }));
 
@@ -224,7 +249,7 @@ function buildChatUserPrompt(input: GenerateChatCompanionMessageInput): string {
     const candidate = recentSample[i];
     if (candidate.senderRole !== 'AI_COMPANION') {
       latestHumanMessage = {
-        speaker: toReadableSpeaker(candidate.senderRole),
+        speaker: toReadableSpeaker(candidate.senderRole, input.context),
         text: candidate.body.slice(0, 350),
       };
       break;
@@ -236,12 +261,25 @@ function buildChatUserPrompt(input: GenerateChatCompanionMessageInput): string {
     .slice(-5)
     .map((m) => m.body.slice(0, 260));
 
+  const history =
+    input.context.allCompletedTierHistory ??
+    input.context.latestCompletedTierHighlights ??
+    [];
+  const completedTierQuestionsAndAnswers = history.map((item) => ({
+    tierNumber: item.tierNumber,
+    question: item.promptText,
+    [nameA]: item.answerA,
+    [nameB]: item.answerB,
+    aligned: item.aligned,
+  }));
+
   return JSON.stringify({
     instruction,
+    participants: { memberA: nameA, memberB: nameB },
     completedTiersCount: input.context.completedTiersCount,
     totalTiers: input.context.totalTiers,
     completedSummaries: input.context.completedSummaries,
-    latestCompletedTierHighlights: input.context.latestCompletedTierHighlights ?? [],
+    completedTierQuestionsAndAnswers,
     latestHumanMessage,
     previousAiMessages,
     recentMessages,
@@ -256,7 +294,10 @@ function pickFromPool(pool: readonly string[], seed: number): string {
 function buildHeuristicReply(input: GenerateChatCompanionMessageInput): string {
   const summaries = input.context.completedSummaries;
   const latestSummary = summaries[summaries.length - 1];
-  const highlights = input.context.latestCompletedTierHighlights ?? [];
+  const highlights =
+    input.context.latestCompletedTierHighlights ??
+    input.context.allCompletedTierHistory ??
+    [];
   const diverged = highlights.find((h) => !h.aligned);
   const aligned = highlights.find((h) => h.aligned);
   const topic =

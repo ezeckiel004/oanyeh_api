@@ -16,6 +16,20 @@ export class PrismaChatAiContextReader implements IChatAiContextReader {
     const conversation = await this.prisma.conversation.findUnique({
       where: { id: conversationId },
       include: {
+        participantA: {
+          select: {
+            profile: {
+              select: { displayName: true },
+            },
+          },
+        },
+        participantB: {
+          select: {
+            profile: {
+              select: { displayName: true },
+            },
+          },
+        },
         match: {
           include: {
             journey: {
@@ -23,11 +37,10 @@ export class PrismaChatAiContextReader implements IChatAiContextReader {
                 // R1 invariant: ONLY COMPLETED tiers are loaded (never IN_PROGRESS or LOCKED).
                 tiers: {
                   where: { status: 'COMPLETED' },
-                  orderBy: { tierNumber: 'desc' },
+                  orderBy: { tierNumber: 'asc' },
                   include: {
                     questions: {
                       orderBy: { orderIndex: 'asc' },
-                      take: 10,
                       include: {
                         question: {
                           include: {
@@ -54,8 +67,7 @@ export class PrismaChatAiContextReader implements IChatAiContextReader {
                     status: 'READY',
                     tierProgress: { status: 'COMPLETED' },
                   },
-                  orderBy: { tierNumber: 'desc' },
-                  take: 5,
+                  orderBy: { tierNumber: 'asc' },
                 },
               },
             },
@@ -143,18 +155,41 @@ export class PrismaChatAiContextReader implements IChatAiContextReader {
         convergencePercentage: sum.convergencePercentage,
       }));
 
-    const latestCompletedTierHighlights = extractLatestCompletedTierHighlights(
+    const convWithProfiles = conversation as typeof conversation & {
+      participantA?: { profile?: { displayName?: string | null } | null } | null;
+      participantB?: { profile?: { displayName?: string | null } | null } | null;
+    };
+    const participantADisplayName = sanitizeDisplayName(
+      convWithProfiles.participantA?.profile?.displayName,
+    );
+    const participantBDisplayName = sanitizeDisplayName(
+      convWithProfiles.participantB?.profile?.displayName,
+    );
+
+    const allCompletedTierHistory = extractAllCompletedTierHistory(
       completedTiers,
       journey?.faithMode,
       conversation.participantAId,
       conversation.participantBId,
     );
+    const highestCompletedTierNumber =
+      completedTiers.length > 0
+        ? Math.max(...completedTiers.map((tier) => tier.tierNumber))
+        : null;
+    const latestCompletedTierHighlights =
+      highestCompletedTierNumber === null
+        ? []
+        : allCompletedTierHistory.filter(
+            (item) => item.tierNumber === highestCompletedTierNumber,
+          );
 
     return {
       conversationId: conversation.id,
       matchId: conversation.matchId,
       participantAId: conversation.participantAId,
       participantBId: conversation.participantBId,
+      participantADisplayName,
+      participantBDisplayName,
       mode: conversation.match.effectiveMode,
       isReadOnly: conversation.isReadOnly,
       isBlockedOrClosed: conversation.match.status !== 'ACTIVE' || Boolean(block),
@@ -167,6 +202,7 @@ export class PrismaChatAiContextReader implements IChatAiContextReader {
       totalTiers: journey?.totalTiers ?? 30,
       completedSummaries,
       latestCompletedTierHighlights,
+      allCompletedTierHistory,
       recentMessages,
     };
   }
@@ -226,7 +262,7 @@ interface CompletedTierLike {
   }>;
 }
 
-function extractLatestCompletedTierHighlights(
+function extractAllCompletedTierHistory(
   completedTiers: readonly CompletedTierLike[],
   faithMode: string | undefined,
   participantAId: string,
@@ -236,45 +272,51 @@ function extractLatestCompletedTierHighlights(
     return [];
   }
 
-  const latestTier = [...completedTiers].sort((a, b) => b.tierNumber - a.tierNumber)[0];
-  const questions = latestTier?.questions ?? [];
-  if (questions.length === 0) {
-    return [];
-  }
-
+  const orderedTiers = [...completedTiers].sort((a, b) => a.tierNumber - b.tierNumber);
   const normA = normalizeUuid(participantAId);
   const normB = normalizeUuid(participantBId);
-  const highlights: ChatAiTierHighlight[] = [];
+  const history: ChatAiTierHighlight[] = [];
 
-  for (const jq of questions.slice(0, 10)) {
-    const variants = jq.question?.variants ?? [];
-    const variant = variants.find((v) => v.faithMode === faithMode) ?? variants[0];
-    const promptText = typeof variant?.promptText === 'string' ? variant.promptText.trim() : '';
-    if (!promptText) {
-      continue;
+  for (const tier of orderedTiers) {
+    const questions = tier.questions ?? [];
+    for (const jq of questions) {
+      const variants = jq.question?.variants ?? [];
+      const variant = variants.find((v) => v.faithMode === faithMode) ?? variants[0];
+      const promptText = typeof variant?.promptText === 'string' ? variant.promptText.trim() : '';
+      if (!promptText) {
+        continue;
+      }
+
+      const optionLabels = new Map((variant?.options ?? []).map((o) => [o.optionKey, o.label]));
+      const answers = jq.answers ?? [];
+      const ansA = answers.find((a) => normalizeUuid(a.authorUserId) === normA);
+      const ansB = answers.find((a) => normalizeUuid(a.authorUserId) === normB);
+
+      const aligned = Boolean(
+        ansA?.selectedOptionKey &&
+          ansB?.selectedOptionKey &&
+          ansA.selectedOptionKey === ansB.selectedOptionKey,
+      );
+
+      history.push({
+        tierNumber: tier.tierNumber,
+        promptText: scrubPii(promptText).slice(0, 240),
+        answerA: formatHighlightAnswer(ansA, optionLabels),
+        answerB: formatHighlightAnswer(ansB, optionLabels),
+        aligned,
+      });
     }
-
-    const optionLabels = new Map((variant?.options ?? []).map((o) => [o.optionKey, o.label]));
-    const answers = jq.answers ?? [];
-    const ansA = answers.find((a) => normalizeUuid(a.authorUserId) === normA);
-    const ansB = answers.find((a) => normalizeUuid(a.authorUserId) === normB);
-
-    const aligned = Boolean(
-      ansA?.selectedOptionKey &&
-        ansB?.selectedOptionKey &&
-        ansA.selectedOptionKey === ansB.selectedOptionKey,
-    );
-
-    highlights.push({
-      tierNumber: latestTier.tierNumber,
-      promptText: scrubPii(promptText).slice(0, 240),
-      answerA: formatHighlightAnswer(ansA, optionLabels),
-      answerB: formatHighlightAnswer(ansB, optionLabels),
-      aligned,
-    });
   }
 
-  return highlights;
+  return history;
+}
+
+function sanitizeDisplayName(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const cleaned = scrubPii(value).trim();
+  return cleaned.length > 0 ? cleaned.slice(0, 40) : null;
 }
 
 function formatHighlightAnswer(
